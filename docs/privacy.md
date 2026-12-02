@@ -5,7 +5,7 @@ nav_order: 8
 
 # Privacy policy
 
-_Last updated: October 27, 2026_
+_Last updated: December 2, 2026_
 
 This policy covers Spiel for Mac and Spiel Listen for iPhone, both made by me, Christopher
 Moravec.
@@ -84,6 +84,8 @@ The Mac app never saves audio.
 - The name of the Shortcut you chose, and your Add location and Keep audio switches, in the
   app's settings.
 - The speech model, in the app's own storage, until you delete the app.
+- A diagnostic log of what the app did, in the app's own storage; see
+  [Diagnostic logging](#diagnostic-logging). It never holds what was said.
 
 ## Backups and iCloud
 
@@ -115,7 +117,17 @@ permission states, and saves it where you choose (the Desktop by default). It le
 what you dictated, your transcripts, your history and your vocabulary. It stays on your Mac
 unless you send it to me.
 
-The iPhone app has no diagnostic logging and no Send Diagnostics.
+On the iPhone, Spiel Listen always keeps a diagnostic log, because it holds no transcript
+text: events and counts, such as when recording started, when the speech model was ready,
+whether the microphone kept delivering audio, the app version and which speech model is in
+use. It doesn't include what was said, transcript or meeting titles, file names, your
+location or calendar, or the name of your microphone or headphones (only its kind, such as
+"Bluetooth"). It's stored only in the app's own storage, with the same 5 MB limit as the
+Mac log, and it's deleted with the app.
+
+**Gear → Send Diagnostics…** opens the share sheet with that log. Nothing is sent unless you
+pick where it goes (Mail, Messages and so on). If you send it to me, I use it only to fix
+problems.
 
 ## Permissions
 
