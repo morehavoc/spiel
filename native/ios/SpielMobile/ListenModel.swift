@@ -74,6 +74,14 @@ final class ListenModel: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var interrupted = false
     private var recorder: AudioRecorder?
+    /// 0.6: the meeting's audio for the speaker pass after Stop (temp .caf), and the
+    /// on-device diarizer (its own ~21 MB model, separate from the speech model).
+    private var speakerTap: AudioRecorder?
+    private let diarizer = SpeakerDiarizer()
+    /// "Labelling speakers…" after Stop, before the screen closes.
+    @Published private(set) var labellingSpeakers = false
+    /// The New Meeting sheet's switch (on unless turned off); also used for files.
+    static var labelSpeakers: Bool { UserDefaults.standard.object(forKey: "labelSpeakers") as? Bool ?? true }
     private let meter = LevelMeter()
     private let locator = MeetingContext()
     private var sourceFile: String?
@@ -376,6 +384,14 @@ final class ListenModel: ObservableObject {
                     lastError = "Audio won't be kept: \(error.localizedDescription). The transcript still works."
                 }
             }
+            speakerTap = nil
+            if Self.labelSpeakers {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("speakers-\(UUID().uuidString).caf")
+                do { speakerTap = try AudioRecorder(url: url, pcm: true) } catch {
+                    DiagnosticLog.write("speaker labels off for this meeting: no temp audio (\(Self.logSafe(error)))")
+                }
+                prepareDiarizer()
+            }
             pausedTotal = 0
             consecutiveFailures = 0
             lastError = nil
@@ -447,8 +463,65 @@ final class ListenModel: ObservableObject {
         let modelWords = report.text.split(whereSeparator: { $0.isWhitespace }).count
         DiagnosticLog.write("finish: done in \(String(format: "%.1f", Date().timeIntervalSince(finishStarted))) s; model took \(Int(report.audioSeconds)) s of audio, \(report.segments) segments, \(modelWords) words; document \(doc.wordCount) words; dropped buffers \(report.droppedBuffers)")
         save()
+        await labelSpeakers()
         runStopShortcut()
         closeAfterStop(nil)
+    }
+
+    // MARK: - Speaker labels (0.6)
+
+    /// Loads (first time: downloads, ~21 MB) the diarizer in the background, so it
+    /// is ready by the time a meeting stops. A failure here only means no labels.
+    private func prepareDiarizer() {
+        let d = diarizer
+        Task.detached {
+            if await d.isReady { return }
+            let had = SpeakerDiarizer.isDownloaded
+            do {
+                try await d.prepare()
+                DiagnosticLog.write("speaker model ready in \(String(format: "%.1f", await d.loadSeconds ?? 0)) s (downloaded now: \(!had))")
+            } catch {
+                DiagnosticLog.write("speaker model did not load: \(Self.logSafe(error))")
+            }
+        }
+    }
+
+    /// After Stop: who said what, from the meeting's audio. The tap holds exactly the
+    /// samples the transcript was made from (pauses are in neither), so the
+    /// diarizer's times line up with the segments' raw offsets.
+    private func labelSpeakers() async {
+        guard let tap = speakerTap else { return }
+        speakerTap = nil
+        await Task.detached { tap.finish() }.value
+        defer { try? FileManager.default.removeItem(at: tap.url) }
+        guard tap.error == nil, !doc.isEmpty, !feed.overflowed else {
+            DiagnosticLog.write("speaker labels skipped: \(tap.error != nil ? "temp audio failed" : doc.isEmpty ? "no transcript" : "queued audio overflowed")")
+            return
+        }
+        await label(from: tap.url)
+    }
+
+    /// Runs the diarizer over `url` and labels the document (meetings and files).
+    private func label(from url: URL) async {
+        // No surprise download at Stop: without the model on the phone (offline at
+        // the meeting's start, say), this meeting just goes unlabelled.
+        if !(await diarizer.isReady), !SpeakerDiarizer.isDownloaded {
+            DiagnosticLog.write("speaker labels skipped: speaker model not downloaded yet")
+            return
+        }
+        labellingSpeakers = true
+        defer { labellingSpeakers = false }
+        let started = Date()
+        do {
+            let turns = try await diarizer.diarize(url)
+            let voices = Set(turns.map(\.speaker)).count
+            let labelled = doc.applySpeakers(turns)
+            revision += 1
+            DiagnosticLog.write("speaker labels: \(voices) voice(s) found, \(labelled) labelled, in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+            if labelled > 0 { save() }
+        } catch {
+            DiagnosticLog.write("speaker labels failed: \(Self.logSafe(error))")
+        }
     }
 
     /// Replays audio queued before the model was ready, then switches the mic to live.
@@ -498,6 +571,10 @@ final class ListenModel: ObservableObject {
     /// Closes the meeting or file screen and returns to Home.
     private func closeAfterStop(_ note: String?) {
         UIApplication.shared.isIdleTimerDisabled = false
+        if let tap = speakerTap {  // closed without the speaker pass (the model never loaded)
+            speakerTap = nil
+            Task.detached { tap.finish(); try? FileManager.default.removeItem(at: tap.url) }
+        }
         health.stop()
         finishing = false
         let saved = fileURL != nil && !doc.isEmpty
@@ -563,6 +640,7 @@ final class ListenModel: ObservableObject {
                         audioSeconds: report.audioSeconds, peak: report.peak, segments: report.segments, errors: report.errors)
                 } else {
                     save()
+                    if Self.labelSpeakers { prepareDiarizer(); await label(from: local) }
                 }
             } catch is CancellationError {
                 await session.reset()
@@ -689,11 +767,13 @@ final class ListenModel: ObservableObject {
     private func openMic() -> Bool {
         let sink = feed
         let rec = recorder
+        let tap = speakerTap
         let meter = self.meter
         do {
             try capture.start { samples in
                 sink.submit(samples)
                 rec?.append(samples)
+                tap?.append(samples)
                 if let l = meter.feed(samples) {
                     DispatchQueue.main.async { MainActor.assumeIsolated { self.level = l; self.health.noteLevel(l) } }
                 }
@@ -760,9 +840,9 @@ final class ListenModel: ObservableObject {
         switch event {
         case .speechStarted, .segmentCaptured:
             break
-        case .textReleased(let t, let at, let gap, _):
+        case .textReleased(let t, let at, let gap, let end):
             let before = doc.paragraphs.count
-            doc.append(text: t, startOffset: at, gapBefore: gap)
+            doc.append(text: t, startOffset: at, gapBefore: gap, endOffset: end)
             consecutiveFailures = 0
             revision += 1
             if doc.paragraphs.count != before || (!isActive && phase != .transcribing) { save() }

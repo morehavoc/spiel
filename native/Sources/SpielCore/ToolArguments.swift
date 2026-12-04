@@ -40,6 +40,8 @@ public enum ToolArguments {
         public var output: String?
         public var quiet = false
         public var help = false
+        /// Label who said what (0.6): runs the on-device speaker diarizer after transcribing.
+        public var speakers = false
         public init() {}
     }
 
@@ -64,6 +66,8 @@ public enum ToolArguments {
                 endOfOptions = true
             case "-h", "--help":
                 o.help = true
+            case "--speakers":
+                o.speakers = true
             case "-q", "--quiet":
                 o.quiet = true
             case "-f", "--format":

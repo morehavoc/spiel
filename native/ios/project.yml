@@ -32,6 +32,8 @@ targets:
       - path: ../Sources/SpielCore/ParakeetUnifiedTranscriber.swift
       - path: ../Sources/SpielCore/ModelLoadProgress.swift
       - path: ../Sources/SpielCore/TranscriptDocument.swift
+      - path: ../Sources/SpielCore/SpeakerLabels.swift
+      - path: ../Sources/SpielCore/SpeakerDiarizer.swift
       - path: ../Sources/SpielCore/TranscriptStore.swift
       - path: ../Sources/SpielCore/Glossary.swift
       - path: ../Sources/SpielCore/DiagnosticLog.swift
@@ -45,7 +47,7 @@ targets:
       properties:
         CFBundleDisplayName: Spiel Listen
         ITSAppUsesNonExemptEncryption: false
-        CFBundleShortVersionString: "0.5.8"
+        CFBundleShortVersionString: "0.6.0"
         CFBundleVersion: "2"
         UILaunchScreen: {}
         NSCalendarsFullAccessUsageDescription: Spiel offers the meeting on your calendar right now as the transcript's title. Nothing is changed or sent anywhere.

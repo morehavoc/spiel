@@ -70,6 +70,8 @@ usage: spiel transcribe <file|-> [...] [options]
                       over the built-in terms, as the app uses)
   -o, --output PATH   write there instead of stdout; with several files, a folder
                       (created) receiving <name>.<ext> per file
+  --speakers          label who said what (Speaker 1, Speaker 2, …) with the
+                      on-device speaker model (downloaded once, about 30 MB)
   -q, --quiet         no progress or diagnostics on stderr
   -h, --help
 
@@ -269,6 +271,7 @@ func runTranscribe(_ args: [String]) async -> Never {
     let glossary = loadGlossary(o.vocab)
     let (session, engine) = await prepareSession(o, glossary: glossary)
 
+    let diarizer = SpeakerDiarizer()
     var results: [(input: String, transcript: FileTranscript)] = []
     for (n, input) in inputs.enumerated() {
         let label = inputs.count > 1 ? "[\(n + 1)/\(inputs.count)] \(input.name)" : input.name
@@ -286,7 +289,20 @@ func runTranscribe(_ args: [String]) async -> Never {
             continue
         }
         endLive()
-        let t = outcome.transcript
+        var t = outcome.transcript
+        if o.speakers, !t.segments.isEmpty {
+            do {
+                live("labelling speakers in \(label)…")
+                let d0 = Date()
+                let turns = try await diarizer.diarize(input.url)
+                let voices = t.applySpeakers(turns)
+                endLive()
+                note("spiel: \(label): \(voices) speaker\(voices == 1 ? "" : "s") labelled (\(Set(turns.map(\.speaker)).count) voice\(turns.count == 1 ? "" : "s") found) in \(String(format: "%.1f", Date().timeIntervalSince(d0))) s")
+            } catch {
+                endLive()
+                err("spiel: \(input.name): speaker labels failed — \(error)")
+            }
+        }
         let secs = Date().timeIntervalSince(t0)
         if !t.errors.isEmpty {
             err("spiel: \(input.name): \(t.errors.count) segment(s) failed — \(t.errors.joined(separator: "; "))")

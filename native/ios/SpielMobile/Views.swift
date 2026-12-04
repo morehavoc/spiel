@@ -32,13 +32,15 @@ struct Line: Identifiable, Equatable {
     let seconds: TimeInterval?
     let text: String
     let isMarker: Bool
+    /// "Speaker 1", "Me" (0.6); nil when unlabelled.
+    var speaker: String? = nil
 }
 
 extension TranscriptDocument {
     var lines: [Line] {
         paragraphs.enumerated().map { i, p in
             Line(id: i, stamp: p.isMarker ? nil : TranscriptDocument.formatOffset(p.offset),
-                 seconds: p.isMarker ? nil : p.offset, text: p.text, isMarker: p.isMarker)
+                 seconds: p.isMarker ? nil : p.offset, text: p.text, isMarker: p.isMarker, speaker: p.speaker)
         }
     }
 }
@@ -54,11 +56,13 @@ func lines(fromBody body: String) -> [Line] {
             if inside.allSatisfy({ $0.isNumber || $0 == ":" }), !rest.isEmpty {
                 let parts = inside.split(separator: ":").compactMap { Double($0) }
                 let secs = parts.reduce(0) { $0 * 60 + $1 }
-                return Line(id: i, stamp: inside, seconds: secs, text: rest, isMarker: false)
+                let said = SpeakerLabels.split(rest)
+                return Line(id: i, stamp: inside, seconds: secs, text: said.text, isMarker: false, speaker: said.speaker)
             }
             return Line(id: i, stamp: nil, seconds: nil, text: s, isMarker: true)
         }
-        return Line(id: i, stamp: nil, seconds: nil, text: s, isMarker: false)
+        let said = SpeakerLabels.split(s)
+        return Line(id: i, stamp: nil, seconds: nil, text: said.text, isMarker: false, speaker: said.speaker)
     }
 }
 
@@ -196,14 +200,17 @@ struct LineView: View {
                 .frame(maxWidth: .infinity)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                if let stamp = line.stamp {
-                    if let onStamp, let s = line.seconds {
-                        Button { onStamp(s) } label: {
-                            Label(stamp, systemImage: "play.fill").labelStyle(StampLabel())
+                HStack(spacing: 8) {
+                    if let stamp = line.stamp {
+                        if let onStamp, let s = line.seconds {
+                            Button { onStamp(s) } label: {
+                                Label(stamp, systemImage: "play.fill").labelStyle(StampLabel())
+                            }
+                        } else {
+                            Text(stamp).modifier(StampStyle(size: size))
                         }
-                    } else {
-                        Text(stamp).modifier(StampStyle(size: size))
                     }
+                    if let who = line.speaker { SpeakerChip(name: who, size: size) }
                 }
                 Text(highlighted)
                     .font(.system(size: size, weight: .regular, design: .rounded))
@@ -231,6 +238,26 @@ struct LineView: View {
             search = r.upperBound..<a.endIndex
         }
         return a
+    }
+}
+
+/// "Speaker 2" above a paragraph (0.6): one steady colour per speaker.
+struct SpeakerChip: View {
+    let name: String
+    var size: Double = TextSize.standard
+    static let palette: [Color] = [Theme.cyan, Theme.violet, .orange, .green, .pink, .yellow, .mint, .teal]
+    var color: Color {
+        if name == "Me" { return .white }
+        let n = Int(name.split(separator: " ").last ?? "1") ?? 1
+        return Self.palette[(n - 1) % Self.palette.count]
+    }
+    var body: some View {
+        Text(name)
+            .font(.system(size: max(12, size * 0.6), weight: .bold, design: .rounded))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(color.opacity(0.14), in: Capsule())
+            .accessibilityLabel("Said by \(name)")
     }
 }
 
@@ -529,7 +556,13 @@ struct MeetingView: View {
             } else if model.catchingUp {
                 PreparingLine(text: "Catching up on what was said while the model loaded…")
                     .padding(.horizontal, 16).padding(.top, 8)
+            } else if model.labellingSpeakers {
+                PreparingLine(text: "Working out who said what…")
+                    .padding(.horizontal, 16).padding(.top, 8)
             }
+        } else if model.labellingSpeakers {
+            PreparingLine(text: "Working out who said what…")
+                .padding(.horizontal, 16).padding(.top, 8)
         }
     }
 
@@ -637,7 +670,7 @@ struct MeetingView: View {
                         }
                         .accessibilityLabel(model.phase == .paused ? "Resume" : "Pause")
                     } else {
-                        Text(model.finishing ? "Catching up" : "Saving").font(.caption.weight(.semibold)).foregroundStyle(Theme.cyan)
+                        Text(model.finishing ? "Catching up" : model.labellingSpeakers ? "Labelling" : "Saving").font(.caption.weight(.semibold)).foregroundStyle(Theme.cyan)
                     }
                 }
                 .frame(width: 96, alignment: .trailing)
@@ -801,6 +834,7 @@ struct NewMeetingSheet: View {
     @State private var custom = ""
     @AppStorage("addLocation") private var addLocation = false
     @AppStorage("keepAudio") private var keepAudio = false
+    @AppStorage("labelSpeakers") private var labelSpeakers = true
     @State private var now = Date()
     @FocusState private var customFocused: Bool
 
@@ -847,6 +881,13 @@ struct NewMeetingSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Label("Keep audio", systemImage: "waveform")
                                     Text("Saved with the transcript, about 14 MB an hour.").font(.caption).foregroundStyle(Theme.dim)
+                                }
+                            }
+                            .card(padding: 14, radius: 14)
+                            Toggle(isOn: $labelSpeakers) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Label("Label speakers", systemImage: "person.2.wave.2")
+                                    Text("Speaker 1, Speaker 2… added when you stop. On this iPhone only.").font(.caption).foregroundStyle(Theme.dim)
                                 }
                             }
                             .card(padding: 14, radius: 14)

@@ -121,7 +121,13 @@ public struct TimedSegment: Sendable, Equatable {
     public var start: Double
     public var end: Double
     public var text: String
-    public init(start: Double, end: Double, text: String) { self.start = start; self.end = end; self.text = text }
+    /// "Speaker 1", "Me", … after `FileTranscript.applySpeakers`; nil = unlabelled.
+    public var speaker: String?
+    public init(start: Double, end: Double, text: String, speaker: String? = nil) {
+        self.start = start; self.end = end; self.text = text; self.speaker = speaker
+    }
+    /// The text with its label in front, for text/markdown/subtitles.
+    var said: String { speaker.map { "\($0): \(text)" } ?? text }
 }
 
 /// A transcribed file, and every way `spiel transcribe` can print it.
@@ -141,11 +147,22 @@ public struct FileTranscript: Sendable, Equatable {
     /// A pause this long starts a new paragraph — the same 2 s Listen splits on.
     public static let paragraphGap = 2.0
 
-    /// Segments grouped into paragraphs by the pause between them.
+    /// Labels each segment with its speaker from the diarizer's turns (0.6). Returns
+    /// the number of distinct speakers labelled (0 = one voice: left unlabelled).
+    @discardableResult
+    public mutating func applySpeakers(_ turns: [SpeakerTurn], me: String? = nil) -> Int {
+        let pieces = SpeakerLabels.pieces(spans: segments.map { (start: $0.start, end: $0.end, text: $0.text) },
+                                          turns: turns, me: me)
+        segments = pieces.joined().map { TimedSegment(start: $0.start, end: $0.end, text: $0.text, speaker: $0.speaker) }
+        return Set(segments.compactMap(\.speaker)).count
+    }
+
+    /// Segments grouped into paragraphs by the pause between them, and where the
+    /// speaker changes.
     public var paragraphs: [[TimedSegment]] {
         var out: [[TimedSegment]] = []
         for s in segments where !s.text.isEmpty {
-            if let prev = out.last?.last, s.start - prev.end < Self.paragraphGap {
+            if let prev = out.last?.last, s.start - prev.end < Self.paragraphGap, s.speaker == prev.speaker {
                 out[out.count - 1].append(s)
             } else {
                 out.append([s])
@@ -156,7 +173,10 @@ public struct FileTranscript: Sendable, Equatable {
 
     /// Paragraphs separated by a blank line. `--format text` prints exactly this.
     public var text: String {
-        paragraphs.map { $0.map(\.text).joined(separator: " ") }.joined(separator: "\n\n")
+        paragraphs.map { p in
+            let words = p.map(\.text).joined(separator: " ")
+            return p[0].speaker.map { "\($0): \(words)" } ?? words
+        }.joined(separator: "\n\n")
     }
 
     public var words: Int { text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count }
@@ -192,7 +212,7 @@ public struct FileTranscript: Sendable, Equatable {
             // frame would otherwise read start == end.
             let end = max(s.end, s.start + 0.5)
             if !vtt { out += "\(n)\n" }
-            out += "\(Self.timestamp(s.start, vtt: vtt)) --> \(Self.timestamp(end, vtt: vtt))\n\(s.text)\n\n"
+            out += "\(Self.timestamp(s.start, vtt: vtt)) --> \(Self.timestamp(end, vtt: vtt))\n\(s.said)\n\n"
         }
         return out
     }
@@ -208,9 +228,12 @@ public struct FileTranscript: Sendable, Equatable {
         out += "words: \(words)\n"
         out += "source: file\n"
         out += "engine: \(TranscriptDocument.yaml(engine))\n"
+        let voices = Set(segments.compactMap(\.speaker)).count
+        if voices > 0 { out += "speakers: \(voices)\n" }
         out += "---\n\n"
         for p in paragraphs {
-            out += "[\(TranscriptDocument.formatOffset(p[0].start))] " + p.map(\.text).joined(separator: " ") + "\n\n"
+            let words = p.map(\.text).joined(separator: " ")
+            out += "[\(TranscriptDocument.formatOffset(p[0].start))] " + (p[0].speaker.map { "\($0): \(words)" } ?? words) + "\n\n"
         }
         if !errors.isEmpty {
             out += "[\(errors.count) segment\(errors.count == 1 ? "" : "s") could not be transcribed]\n"
@@ -253,7 +276,9 @@ public struct FileTranscript: Sendable, Equatable {
         lines.append("\(i)\"engine\": \(Self.jsonString(engine))")
         lines.append("\(i)\"words\": \(words)")
         let segs = segments.filter { !$0.text.isEmpty }.map {
-            "\(i)  {\"start\": \(Self.jsonNumber($0.start)), \"end\": \(Self.jsonNumber($0.end)), \"text\": \(Self.jsonString($0.text))}"
+            "\(i)  {\"start\": \(Self.jsonNumber($0.start)), \"end\": \(Self.jsonNumber($0.end)), "
+                + ($0.speaker.map { "\"speaker\": \(Self.jsonString($0)), " } ?? "")
+                + "\"text\": \(Self.jsonString($0.text))}"
         }
         lines.append("\(i)\"segments\": " + (segs.isEmpty ? "[]" : "[\n" + segs.joined(separator: ",\n") + "\n\(i)]"))
         lines.append("\(i)\"text\": \(Self.jsonString(text))")
