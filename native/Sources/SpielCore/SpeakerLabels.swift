@@ -212,7 +212,9 @@ public enum SpeakerLabels {
         for (p, t) in zip(predicted, truth) { if let p { co[p, default: [:]][t, default: 0] += 1 } }
         var pairs: [(String, String, Int)] = []
         for (p, m) in co { for (t, c) in m { pairs.append((p, t, c)) } }
-        pairs.sort { $0.2 > $1.2 }
+        // Ties broken by name: dictionary order is random per run, and a greedy pick
+        // on a tie could otherwise score the same labels differently (a flaky selftest).
+        pairs.sort { ($0.2, $1.0, $1.1) > ($1.2, $0.0, $0.1) }
         var usedP = Set<String>(), usedT = Set<String>(), correct = 0
         for (p, t, c) in pairs where !usedP.contains(p) && !usedT.contains(t) {
             usedP.insert(p); usedT.insert(t); correct += c

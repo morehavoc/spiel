@@ -56,9 +56,10 @@ as soon as the model is ready. **Transcribe Audio File** waits until it's ready.
    on for your next meeting until you turn it off.
 4. If you want, turn on **Keep audio** to save the recording next to the transcript (about
    14 MB an hour).
-5. **Label speakers** is on by default: when you stop, Spiel works out who said what and
+5. **Label speakers** is on by default: after you stop, Spiel works out who said what and
    marks each paragraph Speaker 1, Speaker 2… It all happens on the phone, after a one-time
-   21 MB download.
+   21 MB download. The transcript is saved straight away and shows **Labelling speakers…**
+   for a few seconds to a minute; the labels appear in place when they're ready.
 6. Tap **Start listening**.
 
 The transcript appears a moment after each pause. Recording keeps going with the screen

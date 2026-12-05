@@ -10,9 +10,9 @@ import Foundation
 /// an explicit correction, because the session's counter only advances while audio
 /// arrives and a reader's "[31:07]" should mean 31 minutes into the meeting, not 31
 /// minutes of unpaused audio.
-public struct TranscriptDocument: Sendable, Equatable {
+public struct TranscriptDocument: Sendable, Equatable, Codable {
 
-    public struct Paragraph: Sendable, Equatable {
+    public struct Paragraph: Sendable, Equatable, Codable {
         /// Display offset in seconds — sample-counted, plus the pause correction.
         public var offset: TimeInterval
         public var text: String
@@ -36,7 +36,7 @@ public struct TranscriptDocument: Sendable, Equatable {
         var segments: [Segment] = []
     }
 
-    struct Segment: Sendable, Equatable {
+    struct Segment: Sendable, Equatable, Codable {
         var rawStart: TimeInterval
         var rawEnd: TimeInterval
         var text: String
@@ -215,7 +215,7 @@ public struct TranscriptDocument: Sendable, Equatable {
         return lines.joined(separator: "\n\n")
     }
 
-    public struct Frontmatter: Sendable {
+    public struct Frontmatter: Sendable, Codable {
         public var title: String
         public var startedAt: Date
         public var endedAt: Date

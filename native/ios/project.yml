@@ -33,6 +33,7 @@ targets:
       - path: ../Sources/SpielCore/ModelLoadProgress.swift
       - path: ../Sources/SpielCore/TranscriptDocument.swift
       - path: ../Sources/SpielCore/SpeakerLabels.swift
+      - path: ../Sources/SpielCore/SpeakerLabelQueue.swift
       - path: ../Sources/SpielCore/SpeakerDiarizer.swift
       - path: ../Sources/SpielCore/VoiceProfile.swift
       - path: ../Sources/SpielCore/TranscriptStore.swift

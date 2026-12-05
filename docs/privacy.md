@@ -88,8 +88,11 @@ The Mac app never saves audio.
 - The speech model, and the speaker model if you use speaker labels, in the app's own
   storage, until you delete the app.
 - While a meeting with **Label speakers** on is recording, a temporary copy of its audio, so
-  Spiel can work out who said what when you stop. It's deleted as soon as the labels are
-  added (or the meeting ends without them). It is not the **Keep audio** recording.
+  Spiel can work out who said what after you stop. It's kept in the app's own storage, left
+  out of backups, only until the labels are added. That usually takes under a minute; if
+  iOS closes Spiel first, it finishes the next time you open the app. If labelling fails
+  three times, or you delete the transcript first, the copy is deleted without labels. It
+  is not the **Keep audio** recording.
 - Your voice profile, only if you set up **Your Voice**: a numeric voice fingerprint (a
   list of numbers made from about 20 seconds of you reading, not a recording; the
   recording is deleted once the fingerprint is made). Spiel compares it with the voices in

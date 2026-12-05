@@ -288,6 +288,7 @@ struct StampLabel: LabelStyle {
 
 struct HomeView: View {
     @EnvironmentObject var model: ListenModel
+    @ObservedObject private var labels = SpeakerLabelWorker.shared
     @State private var items: [SavedTranscript] = []
     @State private var query = ""
     @State private var showNew = false
@@ -356,6 +357,7 @@ struct HomeView: View {
                 if model.phase == .needsDownload && !askedDownload { askedDownload = true; askDownload = true }
             }
             .onChange(of: model.savedCount) { items = SavedTranscript.all() }
+            .onChange(of: labels.finishedCount) { items = SavedTranscript.all() }
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_NEW"] == "1" { showNew = true } }
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_MODELS"] == "1" { showModels = true } }
@@ -411,7 +413,9 @@ struct HomeView: View {
             }
             Section {
                 ForEach(filtered) { item in
-                    NavigationLink { SavedTranscriptView(item: item) } label: { TranscriptCard(item: item, chevron: false) }
+                    NavigationLink { SavedTranscriptView(item: item) } label: {
+                        TranscriptCard(item: item, chevron: false, labelling: labels.isPending(item.url))
+                    }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -468,6 +472,7 @@ struct HomeView: View {
     }
 
     private func delete(_ item: SavedTranscript) {
+        labels.cancel(transcript: item.url)
         try? FileManager.default.removeItem(at: item.url)
         if let a = item.audio { try? FileManager.default.removeItem(at: a) }
         items = SavedTranscript.all()
@@ -1088,6 +1093,8 @@ struct TranscriptCard: View {
     let item: SavedTranscript
     /// Off inside a List row, which draws its own disclosure chevron.
     var chevron = true
+    /// Speaker labels are still being worked out in the background (0.6.1).
+    var labelling = false
     var body: some View {
         HStack(spacing: 14) {
             RoundedRectangle(cornerRadius: 3).fill(Theme.wave).frame(width: 4)
@@ -1102,6 +1109,7 @@ struct TranscriptCard: View {
                 if let l = item.location {
                     Label(l, systemImage: "mappin.and.ellipse").font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
                 }
+                if labelling { LabellingTag() }
             }
             Spacer()
             if item.audio != nil { Image(systemName: "waveform").foregroundStyle(Theme.cyan) }
@@ -1111,8 +1119,22 @@ struct TranscriptCard: View {
     }
 }
 
+/// "Labelling speakers…": small, on a transcript whose labels are still coming (0.6.1).
+struct LabellingTag: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.mini).tint(Theme.cyan)
+            Text("Labelling speakers…").font(.caption.weight(.semibold)).foregroundStyle(Theme.cyan)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Theme.cyan.opacity(0.12), in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct SavedTranscriptView: View {
     let item: SavedTranscript
+    @ObservedObject private var labels = SpeakerLabelWorker.shared
     @State private var query = ""
     @State private var jumpTo: Int?
     @State private var toast: String?
@@ -1123,6 +1145,9 @@ struct SavedTranscriptView: View {
     var body: some View {
         let all = lines(fromBody: text)
         VStack(spacing: 0) {
+            if labels.isPending(item.url) {
+                HStack { LabellingTag(); Spacer() }.padding(.horizontal, 16).padding(.top, 8)
+            }
             TranscriptList(lines: all, query: query, jumpTo: $jumpTo,
                            onStamp: item.audio == nil ? nil : { player.play(at: $0) })
             if let audio = item.audio { PlayerBar(player: player, url: audio) }
@@ -1143,11 +1168,17 @@ struct SavedTranscriptView: View {
         }
         .overlay(alignment: .top) { Toast(text: $toast) }
         .onAppear {
-            let raw = (try? String(contentsOf: item.url, encoding: .utf8)) ?? ""
-            text = TranscriptDocument.parseFrontmatter(raw)?.body ?? raw
+            reload()
             if let a = item.audio { player.load(a) }
         }
+        // The labels landed while this transcript was open: show them in place.
+        .onChange(of: labels.finishedCount) { reload() }
         .onDisappear { player.stop() }
+    }
+
+    private func reload() {
+        let raw = (try? String(contentsOf: item.url, encoding: .utf8)) ?? ""
+        text = TranscriptDocument.parseFrontmatter(raw)?.body ?? raw
     }
 }
 

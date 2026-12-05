@@ -77,9 +77,13 @@ final class ListenModel: ObservableObject {
     /// 0.6: the meeting's audio for the speaker pass after Stop (temp .caf), and the
     /// on-device diarizer (its own ~21 MB model, separate from the speech model).
     private var speakerTap: AudioRecorder?
+    /// The background job the tap's audio belongs to (0.6.1): its .caf is named after it.
+    private var speakerJob: UUID?
     let diarizer = SpeakerDiarizer()
-    /// "Labelling speakers…" after Stop, before the screen closes.
+    /// "Labelling speakers…" on a transcribed file's screen, before review (meetings
+    /// are labelled in the background after Stop instead; see SpeakerLabelWorker).
     @Published private(set) var labellingSpeakers = false
+    private let labels = SpeakerLabelWorker.shared
     /// The New Meeting sheet's switch (on unless turned off); also used for files.
     static var labelSpeakers: Bool { UserDefaults.standard.object(forKey: "labelSpeakers") as? Bool ?? true }
     private let meter = LevelMeter()
@@ -101,6 +105,18 @@ final class ListenModel: ObservableObject {
         if let adopted { speechModel = adopted }
         DiagnosticLog.write("app launched: build \(Self.currentBuild), speech model: \(adopted?.engineName ?? "not chosen yet"), on the phone: \(adopted?.isDownloaded ?? false)")
         observeAudioSession()
+        // Speaker labels waiting from before (the app was killed or suspended mid-job):
+        // set up the worker now, before any meeting writes audio into its folder, and
+        // resume a few seconds after launch so the speech model gets the head start.
+        labels.diarizer = diarizer
+        labels.canStart = { [weak self] in
+            guard let self else { return false }
+            return !self.inSession && self.phase != .transcribing
+        }
+        if !labels.pending.isEmpty {
+            prepareDiarizer()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { self.labels.kick() } }
+        }
         if let adopted, adopted.isDownloaded {
             phase = .ready
             preparing = Self.preparingText()
@@ -385,9 +401,10 @@ final class ListenModel: ObservableObject {
                 }
             }
             speakerTap = nil
+            speakerJob = nil
             if Self.labelSpeakers {
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("speakers-\(UUID().uuidString).caf")
-                do { speakerTap = try AudioRecorder(url: url, pcm: true) } catch {
+                let (job, url) = SpeakerLabelWorker.newJobAudio()
+                do { speakerTap = try AudioRecorder(url: url, pcm: true); speakerJob = job } catch {
                     DiagnosticLog.write("speaker labels off for this meeting: no temp audio (\(Self.logSafe(error)))")
                 }
                 prepareDiarizer()
@@ -463,9 +480,10 @@ final class ListenModel: ObservableObject {
         let modelWords = report.text.split(whereSeparator: { $0.isWhitespace }).count
         DiagnosticLog.write("finish: done in \(String(format: "%.1f", Date().timeIntervalSince(finishStarted))) s; model took \(Int(report.audioSeconds)) s of audio, \(report.segments) segments, \(modelWords) words; document \(doc.wordCount) words; dropped buffers \(report.droppedBuffers)")
         save()
-        await labelSpeakers()
+        await queueSpeakerLabels()
         runStopShortcut()
         closeAfterStop(nil)
+        labels.kick()
     }
 
     // MARK: - Speaker labels (0.6)
@@ -486,23 +504,34 @@ final class ListenModel: ObservableObject {
         }
     }
 
-    /// After Stop: who said what, from the meeting's audio. The tap holds exactly the
-    /// samples the transcript was made from (pauses are in neither), so the
-    /// diarizer's times line up with the segments' raw offsets.
-    private func labelSpeakers() async {
-        guard let tap = speakerTap else { return }
+    /// After Stop (0.6.1): the transcript is already saved; its labels are worked out
+    /// in the background by SpeakerLabelWorker, so Stop returns to Home at once. The
+    /// tap holds exactly the samples the transcript was made from (pauses are in
+    /// neither), so the diarizer's times line up with the segments' raw offsets.
+    private func queueSpeakerLabels() async {
+        guard let tap = speakerTap, let job = speakerJob else { return }
         speakerTap = nil
+        speakerJob = nil
         await Task.detached { tap.finish() }.value
-        defer { try? FileManager.default.removeItem(at: tap.url) }
-        guard tap.error == nil, !doc.isEmpty, !feed.overflowed else {
-            DiagnosticLog.write("speaker labels skipped: \(tap.error != nil ? "temp audio failed" : doc.isEmpty ? "no transcript" : "queued audio overflowed")")
+        let modelHere = SpeakerDiarizer.isDownloaded
+        let modelLoaded = await diarizer.isReady
+        let why: String? = tap.error != nil ? "temp audio failed" : doc.isEmpty ? "no transcript"
+            : feed.overflowed ? "queued audio overflowed" : fileURL == nil ? "transcript not saved"
+            : !modelHere && !modelLoaded ? "speaker model not downloaded yet" : nil
+        if let why {
+            DiagnosticLog.write("speaker labels skipped: \(why)")
+            try? FileManager.default.removeItem(at: tap.url)
             return
         }
-        await label(from: tap.url)
+        guard let fileURL, let startedAt else { return }
+        labels.enqueue(id: job, transcript: fileURL, started: startedAt, doc: doc, frontmatter: frontmatter())
     }
 
-    /// Runs the diarizer over `url` and labels the document (meetings and files).
+    /// Runs the diarizer over a transcribed file's audio and labels the document,
+    /// before the review screen (files keep 0.6.0's foreground labelling).
     private func label(from url: URL) async {
+        // One diarizer run at a time: a background meeting job may still be finishing.
+        while labels.running { try? await Task.sleep(for: .milliseconds(300)) }
         // No surprise download at Stop: without the model on the phone (offline at
         // the meeting's start, say), this meeting just goes unlabelled.
         if !(await diarizer.isReady), !SpeakerDiarizer.isDownloaded {
@@ -577,6 +606,7 @@ final class ListenModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         if let tap = speakerTap {  // closed without the speaker pass (the model never loaded)
             speakerTap = nil
+            speakerJob = nil
             Task.detached { tap.finish(); try? FileManager.default.removeItem(at: tap.url) }
         }
         health.stop()
@@ -678,6 +708,7 @@ final class ListenModel: ObservableObject {
         reviewing = false
         save()
         closeAfterStop(nil)
+        labels.kick()
     }
 
     /// Review screen → Delete: removes the saved transcript.
@@ -688,6 +719,7 @@ final class ListenModel: ObservableObject {
         fileURL = nil
         lastError = nil
         closeAfterStop("Deleted")
+        labels.kick()
     }
 
     func cancelFile() { fileTask?.cancel() }
@@ -864,14 +896,18 @@ final class ListenModel: ObservableObject {
 
     // MARK: - Saving
 
-    func save() {
-        guard let startedAt else { return }
-        let url = TranscriptStore.url(for: title, startedAt: startedAt, current: fileURL)
-        let fm = TranscriptDocument.Frontmatter(
-            title: title, startedAt: startedAt, endedAt: endedAt ?? Date(),
+    private func frontmatter() -> TranscriptDocument.Frontmatter {
+        TranscriptDocument.Frontmatter(
+            title: title, startedAt: startedAt ?? Date(), endedAt: endedAt ?? Date(),
             version: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "dev") (iPhone)",
             inputDevice: AudioCapture.currentInputName, engine: speechModel.engineName,
             location: location, audio: audioURL?.lastPathComponent, sourceFile: sourceFile, fileSeconds: fileSeconds)
+    }
+
+    func save() {
+        guard let startedAt else { return }
+        let url = TranscriptStore.url(for: title, startedAt: startedAt, current: fileURL)
+        let fm = frontmatter()
         do {
             try TranscriptStore.save(doc.render(frontmatter: fm), to: url, replacing: fileURL)
             fileURL = url
@@ -913,7 +949,10 @@ final class ListenModel: ObservableObject {
             MainActor.assumeIsolated { DiagnosticLog.write("app went to the background while \(self.phase)") }
         })
         observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { DiagnosticLog.write("app came back while \(self.phase)") }
+            MainActor.assumeIsolated {
+                DiagnosticLog.write("app came back while \(self.phase)")
+                self.labels.kick()
+            }
         })
         observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
             let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
