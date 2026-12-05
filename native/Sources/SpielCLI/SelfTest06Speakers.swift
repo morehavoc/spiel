@@ -67,5 +67,74 @@ extension SelfTest {
         if case .success(let o) = ToolArguments.parseTranscribe(["a.wav", "--speakers"]) {
             expect(o.speakers ? "on" : "off", "on", "spiel transcribe --speakers")
         } else { expect("usage error", "ok", "spiel transcribe --speakers parses") }
+        voiceProfileTests()
+    }
+
+    /// "Me" (0.6): enrolment checks, matching with threshold and margin, storage.
+    static func voiceProfileTests() {
+        print("\n0.6 — Me (voice profile)")
+        func unit(_ i: Int, _ n: Int = 8) -> [Float] { (0..<n).map { $0 == i ? 1 : 0 } }
+        func mix(_ a: [Float], _ b: [Float], _ w: Float) -> [Float] { zip(a, b).map { $0 * (1 - w) + $1 * w } }
+        let model = "speaker-diarization"
+
+        // Enrolment.
+        let one = SpeakerDiarization(turns: [], voices: ["S1": unit(0)], speechSeconds: ["S1": 17])
+        if case .success(let p) = VoiceProfile.enroll(one, model: model) {
+            expect(String(format: "%.1f|%.2f", p.speechSeconds, p.embedding.reduce(0) { $0 + $1 * $1 }), "17.0|1.00",
+                   "a clean clip enrols, stored unit-length")
+        } else { expect("rejected", "enrolled", "a clean clip enrols") }
+        let short = SpeakerDiarization(turns: [], voices: ["S1": unit(0)], speechSeconds: ["S1": 5])
+        func reason(_ d: SpeakerDiarization) -> String {
+            switch VoiceProfile.enroll(d, model: model) {
+            case .success: return "enrolled"
+            case .failure(.noSpeech): return "none"
+            case .failure(.tooShort): return "short"
+            case .failure(.mixed): return "mixed"
+            }
+        }
+        expect(reason(short), "short", "too little speech is rejected")
+        let mixed = SpeakerDiarization(turns: [], voices: ["S1": unit(0), "S2": unit(1)], speechSeconds: ["S1": 12, "S2": 6])
+        expect(reason(mixed), "mixed",
+               "a second voice over 20 % of the speech is rejected")
+        let mostly = SpeakerDiarization(turns: [], voices: ["S1": unit(0), "S2": unit(1)], speechSeconds: ["S1": 16, "S2": 1])
+        if case .success = VoiceProfile.enroll(mostly, model: model) {} else { expect("rejected", "enrolled", "a short cough-like second voice is tolerated") }
+        expect(reason(SpeakerDiarization(turns: [], voices: [:], speechSeconds: [:])), "none", "silence is rejected")
+
+        // Matching.
+        let me = VoiceProfile(embedding: unit(0), speechSeconds: 18, model: model)
+        let meeting = SpeakerDiarization(turns: [], voices: ["A": unit(2), "B": mix(unit(0), unit(3), 0.2), "C": unit(1)],
+                                         speechSeconds: ["A": 30, "B": 20, "C": 15])
+        expect(me.match(meeting).me ?? "nil", "B", "the closest voice above the line is Me")
+        let stranger = SpeakerDiarization(turns: [], voices: ["A": mix(unit(0), unit(2), 0.6), "B": unit(1)], speechSeconds: ["A": 30, "B": 20])
+        expect(me.match(stranger).me ?? "nil", "nil", "a voice below the threshold is not Me")
+        let close = SpeakerDiarization(turns: [], voices: ["A": mix(unit(0), unit(2), 0.05), "B": mix(unit(0), unit(3), 0.1)],
+                                       speechSeconds: ["A": 30, "B": 20])
+        expect(me.match(close).me ?? "nil", "nil", "two voices both close to the profile: no guess")
+        let brief = SpeakerDiarization(turns: [], voices: ["A": unit(2), "B": unit(0)], speechSeconds: ["A": 30, "B": 1])
+        expect(me.match(brief).me ?? "nil", "nil", "a voice with under 3 s of speech is never Me")
+        let wrongSize = SpeakerDiarization(turns: [], voices: ["A": unit(0, 4), "B": unit(1, 4)], speechSeconds: ["A": 30, "B": 20])
+        expect(me.match(wrongSize).me ?? "nil", "nil", "embeddings of another size are ignored")
+        expect(SpeakerDiarizer.me(in: meeting, profile: VoiceProfile(embedding: unit(0), speechSeconds: 18, model: "other-model")) == nil ? "nil" : "match",
+               "nil", "a profile from another speaker model is ignored")
+
+        // Storage: round trip, wrong version ignored, delete.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("spiel-voice-\(UUID().uuidString)")
+        let url = dir.appendingPathComponent("voice-profile.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do {
+            try me.save(to: url)
+            expect(VoiceProfile.load(from: url) == me ? "same" : "different", "same", "a saved profile loads back")
+            let perms = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int) ?? 0
+            expect(String(perms, radix: 8), "600", "the profile file is private (0600)")
+            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            try text.replacingOccurrences(of: "\"version\":1", with: "\"version\":99").write(to: url, atomically: true, encoding: .utf8)
+            expect(VoiceProfile.load(from: url) == nil ? "ignored" : "loaded", "ignored", "a profile from a future version is ignored")
+            VoiceProfile.delete(at: url)
+            expect(FileManager.default.fileExists(atPath: url.path) ? "exists" : "gone", "gone", "delete removes it")
+        } catch { expect("\(error)", "saved", "a profile saves") }
+
+        if case .success(let o) = ToolArguments.parseTranscribe(["a.wav", "--me", "p.json"]) {
+            expect("\(o.speakers)|\(o.me ?? "nil")", "true|p.json", "--me takes a profile and turns speaker labels on")
+        } else { expect("usage error", "ok", "spiel transcribe --me parses") }
     }
 }

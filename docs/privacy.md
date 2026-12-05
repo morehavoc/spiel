@@ -39,6 +39,8 @@ connection, the service on the other end sees your IP address.
 ### iPhone app
 
 - Speech model download from Hugging Face, once.
+- Speaker model download from Hugging Face (about 21 MB), once, the first time you record or
+  transcribe a file with **Label speakers** on, or set up **Your Voice**.
 - Add location. With the **Add location** switch on, when you tap **Start listening** and
   the calendar event didn't name a place, Spiel gets your phone's location and sends it to
   Apple's geocoding service to turn it into a place name (a place and town). Nothing is
@@ -83,7 +85,16 @@ The Mac app never saves audio.
   transcript and never changes your calendar.
 - The name of the Shortcut you chose, and your Add location and Keep audio switches, in the
   app's settings.
-- The speech model, in the app's own storage, until you delete the app.
+- The speech model, and the speaker model if you use speaker labels, in the app's own
+  storage, until you delete the app.
+- While a meeting with **Label speakers** on is recording, a temporary copy of its audio, so
+  Spiel can work out who said what when you stop. It's deleted as soon as the labels are
+  added (or the meeting ends without them). It is not the **Keep audio** recording.
+- Your voice profile, only if you set up **Your Voice**: a numeric voice fingerprint (a
+  list of numbers made from about 20 seconds of you reading, not a recording; the
+  recording is deleted once the fingerprint is made). Spiel compares it with the voices in
+  a meeting so your lines say "Me". It's stored only on this iPhone, left out of backups,
+  and deleted with **Delete My Voice** or the app.
 - A diagnostic log of what the app did, in the app's own storage; see
   [Diagnostic logging](#diagnostic-logging). It never holds what was said.
 

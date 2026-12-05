@@ -296,6 +296,7 @@ struct HomeView: View {
     @State private var askedDownload = false
     @State private var editingShortcut = false
     @State private var showModels = false
+    @State private var showVoice = false
     @State private var shortcutName = ""
     @State private var toast: String?
     @State private var sharing: SavedTranscript?
@@ -312,6 +313,7 @@ struct HomeView: View {
                         TextSizeItems(size: $size)
                         Divider()
                         Button { showModels = true } label: { Label("Speech Model…", systemImage: "cpu") }
+                        Button { showVoice = true } label: { Label("Your Voice…", systemImage: "person.wave.2") }
                         Button { shortcutName = ListenModel.stopShortcut ?? ""; editingShortcut = true } label: {
                             Label("Shortcut When Listen Stops", systemImage: "square.2.layers.3d")
                         }
@@ -324,6 +326,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showNew) { NewMeetingSheet().environmentObject(model) }
             .sheet(isPresented: $showModels) { SpeechModelSheet().environmentObject(model) }
+            .sheet(isPresented: $showVoice) { VoiceSetupSheet(diarizer: model.diarizer) }
             .fullScreenCover(isPresented: Binding(get: { model.inSession }, set: { _ in })) {
                 NavigationStack { MeetingView() }
                     .environmentObject(model)
@@ -356,6 +359,7 @@ struct HomeView: View {
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_NEW"] == "1" { showNew = true } }
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_MODELS"] == "1" { showModels = true } }
+            .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_VOICE"] == "1" { showVoice = true } }
             #endif
     }
 
@@ -835,6 +839,7 @@ struct NewMeetingSheet: View {
     @AppStorage("addLocation") private var addLocation = false
     @AppStorage("keepAudio") private var keepAudio = false
     @AppStorage("labelSpeakers") private var labelSpeakers = true
+    @AppStorage("voiceHintDismissed") private var voiceHintDismissed = false
     @State private var now = Date()
     @FocusState private var customFocused: Bool
 
@@ -891,6 +896,19 @@ struct NewMeetingSheet: View {
                                 }
                             }
                             .card(padding: 14, radius: 14)
+                            // One quiet hint, shown until the voice is set up or dismissed.
+                            if labelSpeakers, !voiceHintDismissed, VoiceProfile.load() == nil {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Image(systemName: "person.wave.2").foregroundStyle(Theme.dim)
+                                    Text("Set up your voice (gear → Your Voice) so your lines say “Me”.")
+                                        .font(.caption).foregroundStyle(Theme.dim)
+                                    Spacer(minLength: 0)
+                                    Button { voiceHintDismissed = true } label: { Image(systemName: "xmark").font(.caption2) }
+                                        .foregroundStyle(Theme.dim)
+                                        .accessibilityLabel("Hide this tip")
+                                }
+                                .padding(.horizontal, 6)
+                            }
                         }
                         .tint(Theme.violet)
                     }

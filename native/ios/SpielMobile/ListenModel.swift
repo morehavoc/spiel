@@ -77,7 +77,7 @@ final class ListenModel: ObservableObject {
     /// 0.6: the meeting's audio for the speaker pass after Stop (temp .caf), and the
     /// on-device diarizer (its own ~21 MB model, separate from the speech model).
     private var speakerTap: AudioRecorder?
-    private let diarizer = SpeakerDiarizer()
+    let diarizer = SpeakerDiarizer()
     /// "Labelling speakers…" after Stop, before the screen closes.
     @Published private(set) var labellingSpeakers = false
     /// The New Meeting sheet's switch (on unless turned off); also used for files.
@@ -513,11 +513,15 @@ final class ListenModel: ObservableObject {
         defer { labellingSpeakers = false }
         let started = Date()
         do {
-            let turns = try await diarizer.diarize(url)
+            let d = try await diarizer.diarization(url)
+            let turns = d.turns
             let voices = Set(turns.map(\.speaker)).count
-            let labelled = doc.applySpeakers(turns)
+            // "Me": the voice matching the owner's profile (Settings → Your Voice), if any.
+            let match = SpeakerDiarizer.me(in: d)
+            let labelled = doc.applySpeakers(turns, me: match?.me)
             revision += 1
-            DiagnosticLog.write("speaker labels: \(voices) voice(s) found, \(labelled) labelled, in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+            let best = match.flatMap { $0.scores.values.max() }.map { String(format: "%.2f", $0) } ?? "-"
+            DiagnosticLog.write("speaker labels: \(voices) voice(s) found, \(labelled) labelled, Me \(match == nil ? "not set up" : match?.me == nil ? "not matched" : "matched") (best \(best)), in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
             if labelled > 0 { save() }
         } catch {
             DiagnosticLog.write("speaker labels failed: \(Self.logSafe(error))")

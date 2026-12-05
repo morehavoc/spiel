@@ -34,6 +34,7 @@ targets:
       - path: ../Sources/SpielCore/TranscriptDocument.swift
       - path: ../Sources/SpielCore/SpeakerLabels.swift
       - path: ../Sources/SpielCore/SpeakerDiarizer.swift
+      - path: ../Sources/SpielCore/VoiceProfile.swift
       - path: ../Sources/SpielCore/TranscriptStore.swift
       - path: ../Sources/SpielCore/Glossary.swift
       - path: ../Sources/SpielCore/DiagnosticLog.swift

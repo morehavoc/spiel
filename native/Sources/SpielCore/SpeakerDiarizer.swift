@@ -62,17 +62,55 @@ public actor SpeakerDiarizer {
     /// Who spoke when, over a whole file (any format AVFoundation reads; resampled
     /// to 16 kHz and memory-mapped by FluidAudio, so an hour does not sit in RAM).
     public func diarize(_ url: URL, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> [SpeakerTurn] {
-        try await prepare()
-        guard let manager else { return [] }
-        let result = try await manager.m.process(url, progressCallback: progress)
-        return Self.turns(result)
+        try await diarization(url, progress: progress).turns
     }
 
     /// Same, from 16 kHz mono samples already in memory (tests, short clips).
     public func diarize(samples: [Float]) async throws -> [SpeakerTurn] {
+        try await diarization(samples: samples).turns
+    }
+
+    /// Who spoke when, plus each voice's mean embedding and speech time (for "Me").
+    public func diarization(_ url: URL, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> SpeakerDiarization {
         try await prepare()
-        guard let manager else { return [] }
-        return Self.turns(try await manager.m.process(audio: samples))
+        guard let manager else { return SpeakerDiarization(turns: [], voices: [:], speechSeconds: [:]) }
+        return Self.diarization(try await manager.m.process(url, progressCallback: progress))
+    }
+
+    public func diarization(samples: [Float]) async throws -> SpeakerDiarization {
+        try await prepare()
+        guard let manager else { return SpeakerDiarization(turns: [], voices: [:], speechSeconds: [:]) }
+        return Self.diarization(try await manager.m.process(audio: samples))
+    }
+
+    /// The owner's voice profile from a ~20 s clip of them reading (Settings → Your Voice).
+    public func enroll(_ url: URL) async throws -> Result<VoiceProfile, VoiceProfile.EnrollError> {
+        VoiceProfile.enroll(try await diarization(url), model: Self.repoFolder)
+    }
+
+    /// Which voice in `d` is the owner's, using the saved profile (nil without one,
+    /// or when it came from another model).
+    public static func me(in d: SpeakerDiarization, profile: VoiceProfile? = VoiceProfile.load()) -> VoiceProfile.Match? {
+        guard let profile, profile.model == repoFolder else { return nil }
+        return profile.match(d)
+    }
+
+    static func diarization(_ r: DiarizationResult) -> SpeakerDiarization {
+        // Speech-time-weighted mean embedding per voice (the library's own
+        // speakerDatabase is an unweighted sum; weighting keeps a long turn from
+        // counting the same as a half-second one).
+        var sum: [String: [Float]] = [:]
+        var secs: [String: Double] = [:]
+        for s in r.segments {
+            let w = Double(max(0, s.durationSeconds))
+            secs[s.speakerId, default: 0] += w
+            guard !s.embedding.isEmpty else { continue }
+            let prev = sum[s.speakerId] ?? [Float](repeating: 0, count: s.embedding.count)
+            guard prev.count == s.embedding.count else { continue }
+            sum[s.speakerId] = zip(prev, s.embedding).map { $0 + $1 * Float(w) }
+        }
+        if sum.isEmpty, let db = r.speakerDatabase { sum = db }
+        return SpeakerDiarization(turns: turns(r), voices: sum.mapValues(VoiceProfile.normalized), speechSeconds: secs)
     }
 
     static func turns(_ r: DiarizationResult) -> [SpeakerTurn] {

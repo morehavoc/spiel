@@ -76,7 +76,7 @@ public final class AudioCapture: @unchecked Sendable {
     public func start(handler: @escaping @Sendable ([Float]) -> Void) throws {
         try Self.configureSession()
         #if DEBUG
-        if let path = Self.feedFile { try startFeed(path, handler: handler); return }
+        if let path = feedOverride ?? Self.feedFile { try startFeed(path, handler: handler); return }
         #endif
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -120,6 +120,8 @@ public final class AudioCapture: @unchecked Sendable {
     /// (VAD → Parakeet → live document → autosave) runs in the simulator.
     private var feeder: Task<Void, Never>?
     static var feedFile: String? { ProcessInfo.processInfo.environment["SPIEL_FEED_FILE"] }
+    /// Debug: a different feed for this capture only (Your Voice uses SPIEL_ENROLL_FEED_FILE).
+    public var feedOverride: String?
 
     private func startFeed(_ path: String, handler: @escaping @Sendable ([Float]) -> Void) throws {
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
