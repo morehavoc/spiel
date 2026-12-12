@@ -8,13 +8,21 @@ nav_order: 3
 Listen records a meeting or a talk and writes a transcript as it goes, with a timestamp on
 each paragraph.
 
-**Listen only hears the microphone.** It doesn't capture your Mac's sound directly, so if
-you wear headphones on a call, Spiel hears you and not the other people. To get both sides,
-play the call through your speakers. Before an important meeting it's worth a quick test:
-start Listen, play a short video through your speakers, and stop. If the video's words are
-in the transcript, your setup works.
+**Listen hears both sides.** It records your microphone and, with **Listen Includes System
+Audio** on in the menu (the default), what your Mac is playing, so the other people on a
+call are in the transcript even when you wear headphones. On macOS 14.2 and later the first
+Listen asks to **Allow** System Audio Recording; Spiel doesn't need Screen Recording for
+this, and the screen-recording indicator stays off. (On older macOS, system audio uses
+Screen Recording.)
 
-There are no speaker labels yet, so the transcript doesn't say who said what.
+## Who said what
+
+After you stop, Spiel adds speaker labels to the saved transcript within a few seconds:
+**Me** for your lines and **Speaker 1**, **Speaker 2** … for everyone else. For **Me**,
+choose **Set Up Your Voice…** from the menu once and read the short text aloud (about 20
+seconds). Spiel keeps a voice print made of numbers, never the recording. The speaker model
+is a one-time download of about 21 MB. To turn labels off, uncheck **Label Speakers After
+Listen** in the menu.
 
 ## Start and stop
 
@@ -62,8 +70,9 @@ in [What's in the transcript](shortcuts.md#whats-in-the-transcript).
 ## Screenshots
 
 While Listen is recording or paused, press **⌃⌥⌘S** (Control-Option-Command-S), click the
-camera button in the panel, or choose **Take Screenshot** from the menu. Spiel captures the
-screen your mouse pointer is on and leaves its own windows out of the shot.
+camera button in the panel, or choose **Take Screenshot** from the menu. The pointer becomes
+a camera: click the window you want (the meeting app, a shared slide) and Spiel saves just
+that window. Press Space to drag a box instead, or Esc to cancel.
 
 The image goes in a folder next to the transcript with the same name, and the transcript
 gets an image line at that moment, so Markdown apps show it inline. If you move or send the

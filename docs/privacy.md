@@ -33,6 +33,8 @@ connection, the service on the other end sees your IP address.
 - If you use Apple's speech engine, macOS downloads its model from Apple.
 - License activation with Gumroad when you enter a key, and a license check about once a
   week. Spiel sends your license key and Spiel's product ID.
+- Speaker model download from Hugging Face (about 21 MB), once, the first time you use
+  Listen with **Label Speakers After Listen** on, or set up **Your Voice**.
 - Update checks with GitHub, where Spiel's updates are published. They happen automatically
   if you allowed it, or when you choose **Check for Updates…**.
 
@@ -53,6 +55,10 @@ connection, the service on the other end sees your IP address.
 
 - Listen transcripts, and any screenshots you take during Listen, in
   `~/Documents/Spiel/Transcripts`. Kept until you delete them.
+- While Listen is recording with speaker labels on, a temporary copy of its audio, deleted
+  as soon as the labels are added after you stop.
+- Your voice print (numbers from the speaker model, not a recording), if you set up **Your
+  Voice**, in `~/Library/Application Support/Spiel`, until you choose **Forget My Voice**.
 - Dictation History in `~/Library/Application Support/Spiel`, unless you turn History off.
   It holds your last 50 dictations; older ones are dropped as new ones come in. Turning
   History off stops new entries but keeps the existing ones until you clear them.
@@ -151,7 +157,9 @@ In System Settings → Privacy & Security:
 
 - Microphone, to hear you.
 - Accessibility, to type into other apps.
-- Screen Recording, only for screenshots in Listen.
+- Screen Recording, only for screenshots in Listen (and, on macOS older than 14.2, for
+  Listen's system audio).
+- System Audio Recording (macOS 14.2 and later), for the other side of a call in Listen.
 - macOS may also ask for access to your Documents folder, where transcripts are saved.
 
 Notifications are in System Settings → Notifications → Spiel.
