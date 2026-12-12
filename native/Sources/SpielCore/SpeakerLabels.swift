@@ -51,11 +51,12 @@ public enum SpeakerLabels {
     /// Display names: "Speaker 1", "Speaker 2", … in order of first appearance in
     /// `assigned` (transcript order). `me` is the raw id the phone owner's enrolled
     /// voice matched, shown as "Me" (hook for the 20 s voice setup; nil today).
-    /// Fewer than two distinct voices → empty: a one-person transcript stays unlabelled.
+    /// Fewer than two distinct voices → empty: a one-person transcript stays unlabelled,
+    /// unless that one voice is the owner's ("Me"): then it is labelled Me.
     public static func names(for assigned: [String?], me: String? = nil) -> [String: String] {
         var order: [String] = []
         for case let id? in assigned where !order.contains(id) { order.append(id) }
-        guard order.count >= 2 else { return [:] }
+        guard order.count >= 2 || (order.count == 1 && me != nil && order[0] == me) else { return [:] }
         var out: [String: String] = [:]
         var n = 0
         for id in order {

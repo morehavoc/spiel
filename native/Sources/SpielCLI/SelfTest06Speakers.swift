@@ -16,6 +16,8 @@ extension SelfTest {
         expect("\(names["S2"] ?? "nil")|\(names["S1"] ?? "nil")", "Speaker 1|Speaker 2",
                "numbered in order of first appearance, not by the diarizer's ids")
         expectInt(SpeakerLabels.names(for: ["S1", "S1", nil]).count, 0, "one voice: no labels at all")
+        expect(SpeakerLabels.names(for: ["S1", "S1", nil], me: "S1")["S1"] ?? "none", "Me", "one voice that is the owner: labelled Me")
+        expectInt(SpeakerLabels.names(for: ["S1", "S1"], me: "S9").count, 0, "one voice, not the owner: no labels")
         expect(SpeakerLabels.names(for: ["A", "B", "C"], me: "B").sorted { $0.key < $1.key }.map(\.value).joined(separator: ","),
                "Speaker 1,Me,Speaker 2", "the enrolled voice reads Me and the others stay numbered")
 
