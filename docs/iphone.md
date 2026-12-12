@@ -56,7 +56,11 @@ as soon as the model is ready. **Transcribe Audio File** waits until it's ready.
    on for your next meeting until you turn it off.
 4. If you want, turn on **Keep audio** to save the recording next to the transcript (about
    14 MB an hour).
-5. Tap **Start listening**.
+5. **Label speakers** is on by default: after you stop, Spiel works out who said what and
+   marks each paragraph Speaker 1, Speaker 2… It all happens on the phone, after a one-time
+   21 MB download. The transcript is saved straight away and shows **Labelling speakers…**
+   for a few seconds to a minute; the labels appear in place when they're ready.
+6. Tap **Start listening**.
 
 The transcript appears a moment after each pause. Recording keeps going with the screen
 locked. A phone call pauses it, and it picks up again when the call ends.
@@ -64,6 +68,14 @@ locked. A phone call pauses it, and it picks up again when the call ends.
 To pause, tap the pause button, and tap it again to resume. Tap the title to rename it, or
 use the **⋯** menu to copy it. To stop, tap the red stop button: the transcript is saved and
 you're back on the home screen, with it at the top of the list.
+
+## Your voice ("Me")
+
+Gear → **Your Voice…**, then read the short text aloud for about 20 seconds, somewhere quiet
+and on your own. Spiel makes a voice fingerprint from it (a list of numbers, not a
+recording) and from then on labels your lines **Me** instead of a speaker number. If it
+isn't sure a voice is yours, it leaves the number rather than guess. The fingerprint stays
+on this iPhone; **Record Again** replaces it and **Delete My Voice** removes it.
 
 ## Permissions
 

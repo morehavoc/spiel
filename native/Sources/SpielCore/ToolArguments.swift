@@ -40,6 +40,11 @@ public enum ToolArguments {
         public var output: String?
         public var quiet = false
         public var help = false
+        /// Label who said what (0.6): runs the on-device speaker diarizer after transcribing.
+        public var speakers = false
+        /// Voice profile for "Me" (implies --speakers): a path, or "default" for the
+        /// saved one (~/Library/Application Support/Spiel/voice-profile.json).
+        public var me: String?
         public init() {}
     }
 
@@ -64,6 +69,13 @@ public enum ToolArguments {
                 endOfOptions = true
             case "-h", "--help":
                 o.help = true
+            case "--speakers":
+                o.speakers = true
+            case "--me":
+                switch value(a) {
+                case .failure(let e): return .failure(e)
+                case .success(let v): o.me = v; o.speakers = true
+                }
             case "-q", "--quiet":
                 o.quiet = true
             case "-f", "--format":

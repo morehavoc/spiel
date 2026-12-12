@@ -32,13 +32,15 @@ struct Line: Identifiable, Equatable {
     let seconds: TimeInterval?
     let text: String
     let isMarker: Bool
+    /// "Speaker 1", "Me" (0.6); nil when unlabelled.
+    var speaker: String? = nil
 }
 
 extension TranscriptDocument {
     var lines: [Line] {
         paragraphs.enumerated().map { i, p in
             Line(id: i, stamp: p.isMarker ? nil : TranscriptDocument.formatOffset(p.offset),
-                 seconds: p.isMarker ? nil : p.offset, text: p.text, isMarker: p.isMarker)
+                 seconds: p.isMarker ? nil : p.offset, text: p.text, isMarker: p.isMarker, speaker: p.speaker)
         }
     }
 }
@@ -54,11 +56,13 @@ func lines(fromBody body: String) -> [Line] {
             if inside.allSatisfy({ $0.isNumber || $0 == ":" }), !rest.isEmpty {
                 let parts = inside.split(separator: ":").compactMap { Double($0) }
                 let secs = parts.reduce(0) { $0 * 60 + $1 }
-                return Line(id: i, stamp: inside, seconds: secs, text: rest, isMarker: false)
+                let said = SpeakerLabels.split(rest)
+                return Line(id: i, stamp: inside, seconds: secs, text: said.text, isMarker: false, speaker: said.speaker)
             }
             return Line(id: i, stamp: nil, seconds: nil, text: s, isMarker: true)
         }
-        return Line(id: i, stamp: nil, seconds: nil, text: s, isMarker: false)
+        let said = SpeakerLabels.split(s)
+        return Line(id: i, stamp: nil, seconds: nil, text: said.text, isMarker: false, speaker: said.speaker)
     }
 }
 
@@ -196,14 +200,17 @@ struct LineView: View {
                 .frame(maxWidth: .infinity)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                if let stamp = line.stamp {
-                    if let onStamp, let s = line.seconds {
-                        Button { onStamp(s) } label: {
-                            Label(stamp, systemImage: "play.fill").labelStyle(StampLabel())
+                HStack(spacing: 8) {
+                    if let stamp = line.stamp {
+                        if let onStamp, let s = line.seconds {
+                            Button { onStamp(s) } label: {
+                                Label(stamp, systemImage: "play.fill").labelStyle(StampLabel())
+                            }
+                        } else {
+                            Text(stamp).modifier(StampStyle(size: size))
                         }
-                    } else {
-                        Text(stamp).modifier(StampStyle(size: size))
                     }
+                    if let who = line.speaker { SpeakerChip(name: who, size: size) }
                 }
                 Text(highlighted)
                     .font(.system(size: size, weight: .regular, design: .rounded))
@@ -234,6 +241,26 @@ struct LineView: View {
     }
 }
 
+/// "Speaker 2" above a paragraph (0.6): one steady colour per speaker.
+struct SpeakerChip: View {
+    let name: String
+    var size: Double = TextSize.standard
+    static let palette: [Color] = [Theme.cyan, Theme.violet, .orange, .green, .pink, .yellow, .mint, .teal]
+    var color: Color {
+        if name == "Me" { return .white }
+        let n = Int(name.split(separator: " ").last ?? "1") ?? 1
+        return Self.palette[(n - 1) % Self.palette.count]
+    }
+    var body: some View {
+        Text(name)
+            .font(.system(size: max(12, size * 0.6), weight: .bold, design: .rounded))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(color.opacity(0.14), in: Capsule())
+            .accessibilityLabel("Said by \(name)")
+    }
+}
+
 struct StampStyle: ViewModifier {
     var size: Double = TextSize.standard
     func body(content: Content) -> some View {
@@ -261,6 +288,7 @@ struct StampLabel: LabelStyle {
 
 struct HomeView: View {
     @EnvironmentObject var model: ListenModel
+    @ObservedObject private var labels = SpeakerLabelWorker.shared
     @State private var items: [SavedTranscript] = []
     @State private var query = ""
     @State private var showNew = false
@@ -269,6 +297,7 @@ struct HomeView: View {
     @State private var askedDownload = false
     @State private var editingShortcut = false
     @State private var showModels = false
+    @State private var showVoice = false
     @State private var shortcutName = ""
     @State private var toast: String?
     @State private var sharing: SavedTranscript?
@@ -285,6 +314,7 @@ struct HomeView: View {
                         TextSizeItems(size: $size)
                         Divider()
                         Button { showModels = true } label: { Label("Speech Model…", systemImage: "cpu") }
+                        Button { showVoice = true } label: { Label("Your Voice…", systemImage: "person.wave.2") }
                         Button { shortcutName = ListenModel.stopShortcut ?? ""; editingShortcut = true } label: {
                             Label("Shortcut When Listen Stops", systemImage: "square.2.layers.3d")
                         }
@@ -297,6 +327,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showNew) { NewMeetingSheet().environmentObject(model) }
             .sheet(isPresented: $showModels) { SpeechModelSheet().environmentObject(model) }
+            .sheet(isPresented: $showVoice) { VoiceSetupSheet(diarizer: model.diarizer) }
             .fullScreenCover(isPresented: Binding(get: { model.inSession }, set: { _ in })) {
                 NavigationStack { MeetingView() }
                     .environmentObject(model)
@@ -326,9 +357,11 @@ struct HomeView: View {
                 if model.phase == .needsDownload && !askedDownload { askedDownload = true; askDownload = true }
             }
             .onChange(of: model.savedCount) { items = SavedTranscript.all() }
+            .onChange(of: labels.finishedCount) { items = SavedTranscript.all() }
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_NEW"] == "1" { showNew = true } }
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_MODELS"] == "1" { showModels = true } }
+            .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_VOICE"] == "1" { showVoice = true } }
             #endif
     }
 
@@ -380,7 +413,9 @@ struct HomeView: View {
             }
             Section {
                 ForEach(filtered) { item in
-                    NavigationLink { SavedTranscriptView(item: item) } label: { TranscriptCard(item: item, chevron: false) }
+                    NavigationLink { SavedTranscriptView(item: item) } label: {
+                        TranscriptCard(item: item, chevron: false, labelling: labels.isPending(item.url))
+                    }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -437,6 +472,7 @@ struct HomeView: View {
     }
 
     private func delete(_ item: SavedTranscript) {
+        labels.cancel(transcript: item.url)
         try? FileManager.default.removeItem(at: item.url)
         if let a = item.audio { try? FileManager.default.removeItem(at: a) }
         items = SavedTranscript.all()
@@ -529,7 +565,13 @@ struct MeetingView: View {
             } else if model.catchingUp {
                 PreparingLine(text: "Catching up on what was said while the model loaded…")
                     .padding(.horizontal, 16).padding(.top, 8)
+            } else if model.labellingSpeakers {
+                PreparingLine(text: "Working out who said what…")
+                    .padding(.horizontal, 16).padding(.top, 8)
             }
+        } else if model.labellingSpeakers {
+            PreparingLine(text: "Working out who said what…")
+                .padding(.horizontal, 16).padding(.top, 8)
         }
     }
 
@@ -637,7 +679,7 @@ struct MeetingView: View {
                         }
                         .accessibilityLabel(model.phase == .paused ? "Resume" : "Pause")
                     } else {
-                        Text(model.finishing ? "Catching up" : "Saving").font(.caption.weight(.semibold)).foregroundStyle(Theme.cyan)
+                        Text(model.finishing ? "Catching up" : model.labellingSpeakers ? "Labelling" : "Saving").font(.caption.weight(.semibold)).foregroundStyle(Theme.cyan)
                     }
                 }
                 .frame(width: 96, alignment: .trailing)
@@ -801,6 +843,8 @@ struct NewMeetingSheet: View {
     @State private var custom = ""
     @AppStorage("addLocation") private var addLocation = false
     @AppStorage("keepAudio") private var keepAudio = false
+    @AppStorage("labelSpeakers") private var labelSpeakers = true
+    @AppStorage("voiceHintDismissed") private var voiceHintDismissed = false
     @State private var now = Date()
     @FocusState private var customFocused: Bool
 
@@ -850,6 +894,26 @@ struct NewMeetingSheet: View {
                                 }
                             }
                             .card(padding: 14, radius: 14)
+                            Toggle(isOn: $labelSpeakers) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Label("Label speakers", systemImage: "person.2.wave.2")
+                                    Text("Speaker 1, Speaker 2… added when you stop. On this iPhone only.").font(.caption).foregroundStyle(Theme.dim)
+                                }
+                            }
+                            .card(padding: 14, radius: 14)
+                            // One quiet hint, shown until the voice is set up or dismissed.
+                            if labelSpeakers, !voiceHintDismissed, VoiceProfile.load() == nil {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Image(systemName: "person.wave.2").foregroundStyle(Theme.dim)
+                                    Text("Set up your voice (gear → Your Voice) so your lines say “Me”.")
+                                        .font(.caption).foregroundStyle(Theme.dim)
+                                    Spacer(minLength: 0)
+                                    Button { voiceHintDismissed = true } label: { Image(systemName: "xmark").font(.caption2) }
+                                        .foregroundStyle(Theme.dim)
+                                        .accessibilityLabel("Hide this tip")
+                                }
+                                .padding(.horizontal, 6)
+                            }
                         }
                         .tint(Theme.violet)
                     }
@@ -1029,6 +1093,8 @@ struct TranscriptCard: View {
     let item: SavedTranscript
     /// Off inside a List row, which draws its own disclosure chevron.
     var chevron = true
+    /// Speaker labels are still being worked out in the background (0.6.1).
+    var labelling = false
     var body: some View {
         HStack(spacing: 14) {
             RoundedRectangle(cornerRadius: 3).fill(Theme.wave).frame(width: 4)
@@ -1043,6 +1109,7 @@ struct TranscriptCard: View {
                 if let l = item.location {
                     Label(l, systemImage: "mappin.and.ellipse").font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
                 }
+                if labelling { LabellingTag() }
             }
             Spacer()
             if item.audio != nil { Image(systemName: "waveform").foregroundStyle(Theme.cyan) }
@@ -1052,8 +1119,22 @@ struct TranscriptCard: View {
     }
 }
 
+/// "Labelling speakers…": small, on a transcript whose labels are still coming (0.6.1).
+struct LabellingTag: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.mini).tint(Theme.cyan)
+            Text("Labelling speakers…").font(.caption.weight(.semibold)).foregroundStyle(Theme.cyan)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Theme.cyan.opacity(0.12), in: Capsule())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct SavedTranscriptView: View {
     let item: SavedTranscript
+    @ObservedObject private var labels = SpeakerLabelWorker.shared
     @State private var query = ""
     @State private var jumpTo: Int?
     @State private var toast: String?
@@ -1064,6 +1145,9 @@ struct SavedTranscriptView: View {
     var body: some View {
         let all = lines(fromBody: text)
         VStack(spacing: 0) {
+            if labels.isPending(item.url) {
+                HStack { LabellingTag(); Spacer() }.padding(.horizontal, 16).padding(.top, 8)
+            }
             TranscriptList(lines: all, query: query, jumpTo: $jumpTo,
                            onStamp: item.audio == nil ? nil : { player.play(at: $0) })
             if let audio = item.audio { PlayerBar(player: player, url: audio) }
@@ -1084,11 +1168,17 @@ struct SavedTranscriptView: View {
         }
         .overlay(alignment: .top) { Toast(text: $toast) }
         .onAppear {
-            let raw = (try? String(contentsOf: item.url, encoding: .utf8)) ?? ""
-            text = TranscriptDocument.parseFrontmatter(raw)?.body ?? raw
+            reload()
             if let a = item.audio { player.load(a) }
         }
+        // The labels landed while this transcript was open: show them in place.
+        .onChange(of: labels.finishedCount) { reload() }
         .onDisappear { player.stop() }
+    }
+
+    private func reload() {
+        let raw = (try? String(contentsOf: item.url, encoding: .utf8)) ?? ""
+        text = TranscriptDocument.parseFrontmatter(raw)?.body ?? raw
     }
 }
 

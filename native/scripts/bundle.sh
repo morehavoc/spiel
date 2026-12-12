@@ -81,6 +81,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHumanReadableCopyright</key><string>© 2025–2026 Christopher Moravec</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Spiel records your voice so it can transcribe it to text on this Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>In Listen, Spiel transcribes the other people on your call from what this Mac is playing. Audio never leaves this Mac.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Spiel transcribes your speech on-device.</string>
     <key>SUFeedURL</key>

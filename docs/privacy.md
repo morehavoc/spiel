@@ -33,12 +33,16 @@ connection, the service on the other end sees your IP address.
 - If you use Apple's speech engine, macOS downloads its model from Apple.
 - License activation with Gumroad when you enter a key, and a license check about once a
   week. Spiel sends your license key and Spiel's product ID.
+- Speaker model download from Hugging Face (about 21 MB), once, the first time you use
+  Listen with **Label Speakers After Listen** on, or set up **Your Voice**.
 - Update checks with GitHub, where Spiel's updates are published. They happen automatically
   if you allowed it, or when you choose **Check for Updates…**.
 
 ### iPhone app
 
 - Speech model download from Hugging Face, once.
+- Speaker model download from Hugging Face (about 21 MB), once, the first time you record or
+  transcribe a file with **Label speakers** on, or set up **Your Voice**.
 - Add location. With the **Add location** switch on, when you tap **Start listening** and
   the calendar event didn't name a place, Spiel gets your phone's location and sends it to
   Apple's geocoding service to turn it into a place name (a place and town). Nothing is
@@ -51,6 +55,10 @@ connection, the service on the other end sees your IP address.
 
 - Listen transcripts, and any screenshots you take during Listen, in
   `~/Documents/Spiel/Transcripts`. Kept until you delete them.
+- While Listen is recording with speaker labels on, a temporary copy of its audio, deleted
+  as soon as the labels are added after you stop.
+- Your voice print (numbers from the speaker model, not a recording), if you set up **Your
+  Voice**, in `~/Library/Application Support/Spiel`, until you choose **Forget My Voice**.
 - Dictation History in `~/Library/Application Support/Spiel`, unless you turn History off.
   It holds your last 50 dictations; older ones are dropped as new ones come in. Turning
   History off stops new entries but keeps the existing ones until you clear them.
@@ -83,7 +91,19 @@ The Mac app never saves audio.
   transcript and never changes your calendar.
 - The name of the Shortcut you chose, and your Add location and Keep audio switches, in the
   app's settings.
-- The speech model, in the app's own storage, until you delete the app.
+- The speech model, and the speaker model if you use speaker labels, in the app's own
+  storage, until you delete the app.
+- While a meeting with **Label speakers** on is recording, a temporary copy of its audio, so
+  Spiel can work out who said what after you stop. It's kept in the app's own storage, left
+  out of backups, only until the labels are added. That usually takes under a minute; if
+  iOS closes Spiel first, it finishes the next time you open the app. If labelling fails
+  three times, or you delete the transcript first, the copy is deleted without labels. It
+  is not the **Keep audio** recording.
+- Your voice profile, only if you set up **Your Voice**: a numeric voice fingerprint (a
+  list of numbers made from about 20 seconds of you reading, not a recording; the
+  recording is deleted once the fingerprint is made). Spiel compares it with the voices in
+  a meeting so your lines say "Me". It's stored only on this iPhone, left out of backups,
+  and deleted with **Delete My Voice** or the app.
 - A diagnostic log of what the app did, in the app's own storage; see
   [Diagnostic logging](#diagnostic-logging). It never holds what was said.
 
@@ -137,7 +157,9 @@ In System Settings → Privacy & Security:
 
 - Microphone, to hear you.
 - Accessibility, to type into other apps.
-- Screen Recording, only for screenshots in Listen.
+- Screen Recording, only for screenshots in Listen (and, on macOS older than 14.2, for
+  Listen's system audio).
+- System Audio Recording (macOS 14.2 and later), for the other side of a call in Listen.
 - macOS may also ask for access to your Documents folder, where transcripts are saved.
 
 Notifications are in System Settings → Notifications → Spiel.

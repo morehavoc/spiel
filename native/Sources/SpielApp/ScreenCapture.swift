@@ -39,8 +39,9 @@ enum ScreenCapture {
         return (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
-    /// 2.10: the system's own selection crosshairs (`screencapture -i`): drag a
-    /// box, Space toggles window mode, Esc cancels. Returns nil on a cancel.
+    /// 2.11: the system's own picker in window mode (`screencapture -i -W`): the
+    /// window under the pointer highlights, a click takes just that window (no
+    /// shadow, `-o`). Space switches to drag-a-box, Esc cancels. Nil on a cancel.
     static func captureInteractivePNG() async throws -> Data? {
         guard hasPermission else { throw Failure.noPermission }
         let url = FileManager.default.temporaryDirectory
@@ -49,7 +50,7 @@ enum ScreenCapture {
         let status: Int32 = try await withCheckedThrowingContinuation { cont in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            p.arguments = ["-i", "-x", "-t", "png", url.path]
+            p.arguments = ["-i", "-W", "-o", "-x", "-t", "png", url.path]
             p.terminationHandler = { cont.resume(returning: $0.terminationStatus) }
             do { try p.run() } catch { cont.resume(throwing: Failure.capture(error.localizedDescription)) }
         }

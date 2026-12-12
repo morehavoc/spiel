@@ -1458,6 +1458,8 @@ enum SelfTest {
         await tests27()
         await tests28()
         await tests29()
+        speakerTests()
+        labelQueueTests()
 
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {

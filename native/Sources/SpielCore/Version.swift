@@ -18,6 +18,6 @@ public enum SpielLinks {
 }
 
 public enum SpielVersion {
-    public static let short = "2.10.1"
-    public static let build = "20"
+    public static let short = "2.11.0"
+    public static let build = "21"
 }

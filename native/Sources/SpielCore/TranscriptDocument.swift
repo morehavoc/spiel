@@ -10,9 +10,9 @@ import Foundation
 /// an explicit correction, because the session's counter only advances while audio
 /// arrives and a reader's "[31:07]" should mean 31 minutes into the meeting, not 31
 /// minutes of unpaused audio.
-public struct TranscriptDocument: Sendable, Equatable {
+public struct TranscriptDocument: Sendable, Equatable, Codable {
 
-    public struct Paragraph: Sendable, Equatable {
+    public struct Paragraph: Sendable, Equatable, Codable {
         /// Display offset in seconds — sample-counted, plus the pause correction.
         public var offset: TimeInterval
         public var text: String
@@ -28,6 +28,18 @@ public struct TranscriptDocument: Sendable, Equatable {
         /// Raw (uncorrected) onset of the FIRST segment in this paragraph, for the
         /// monologue cap.
         var rawStart: TimeInterval
+        /// Who said it (0.6): "Speaker 1", "Me", … set by `applySpeakers` after the
+        /// meeting stops. nil = unlabelled (live, or a one-voice meeting).
+        public var speaker: String? = nil
+        /// The released segments this paragraph was built from, in raw audio time,
+        /// so `applySpeakers` can split it where the voice changes.
+        var segments: [Segment] = []
+    }
+
+    struct Segment: Sendable, Equatable, Codable {
+        var rawStart: TimeInterval
+        var rawEnd: TimeInterval
+        var text: String
     }
 
     public private(set) var paragraphs: [Paragraph] = []
@@ -47,9 +59,11 @@ public struct TranscriptDocument: Sendable, Equatable {
     /// One released segment. Starts a new paragraph on a long gap, on the monologue
     /// cap, after a marker, or when there is nothing yet; otherwise extends the
     /// current one with a space and `tidy`.
-    public mutating func append(text: String, startOffset: TimeInterval, gapBefore: TimeInterval, now: Date = Date()) {
+    public mutating func append(text: String, startOffset: TimeInterval, gapBefore: TimeInterval,
+                                endOffset: TimeInterval? = nil, now: Date = Date()) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let seg = Segment(rawStart: startOffset, rawEnd: max(startOffset, endOffset ?? startOffset), text: trimmed)
         let at = insertionIndex(forDisplayOffset: startOffset + pauseCorrection)
         if let last = at > 0 ? paragraphs[at - 1] : nil, !last.isMarker,
            gapBefore < paragraphGap,
@@ -57,11 +71,12 @@ public struct TranscriptDocument: Sendable, Equatable {
             var p = last
             p.text = TranscriptAssembler.tidy(p.text + " " + trimmed)
             p.appendedAt = now
+            p.segments.append(seg)
             paragraphs[at - 1] = p
         } else {
             paragraphs.insert(Paragraph(
                 offset: startOffset + pauseCorrection, text: TranscriptAssembler.tidy(trimmed),
-                isMarker: false, appendedAt: now, rawStart: startOffset
+                isMarker: false, appendedAt: now, rawStart: startOffset, segments: [seg]
             ), at: at)
         }
     }
@@ -117,6 +132,57 @@ public struct TranscriptDocument: Sendable, Equatable {
                           at: insertionIndex(forDisplayOffset: offset))
     }
 
+    // MARK: - Speakers (0.6)
+
+    /// Labels every speech paragraph from the diarizer's turns (raw audio time) and
+    /// splits a paragraph where the voice changes mid-way. Markers and screenshots
+    /// are untouched. Returns how many distinct speakers were labelled (0 = fewer
+    /// than two voices found: the document is left as it was).
+    @discardableResult
+    public mutating func applySpeakers(_ turns: [SpeakerTurn], me: String? = nil) -> Int {
+        let segs = paragraphs.flatMap { p in p.isMarker ? [] : p.segments }
+        guard !segs.isEmpty else { return 0 }
+        let pieces = SpeakerLabels.pieces(spans: segs.map { (start: $0.rawStart, end: $0.rawEnd, text: $0.text) },
+                                          turns: turns, me: me)
+        guard pieces.joined().contains(where: { $0.speaker != nil }) else { return 0 }
+        var out: [Paragraph] = []
+        var k = 0
+        for p in paragraphs {
+            guard !p.isMarker, !p.segments.isEmpty else { out.append(p); continue }
+            let correction = p.offset - p.rawStart
+            var run: [Segment] = []
+            var runLabel: String?
+            func flush() {
+                guard let first = run.first else { return }
+                var q = p
+                q.segments = run
+                q.rawStart = first.rawStart
+                q.offset = first.rawStart + correction
+                q.text = run.dropFirst().reduce(TranscriptAssembler.tidy(first.text)) { TranscriptAssembler.tidy($0 + " " + $1.text) }
+                q.speaker = runLabel
+                out.append(q)
+            }
+            for _ in p.segments {
+                for piece in pieces[k] {
+                    if !run.isEmpty, piece.speaker != runLabel { flush(); run = [] }
+                    if run.isEmpty { runLabel = piece.speaker }
+                    run.append(Segment(rawStart: piece.start, rawEnd: piece.end, text: piece.text))
+                }
+                k += 1
+            }
+            flush()
+        }
+        paragraphs = out
+        return Set(pieces.joined().compactMap(\.speaker)).count
+    }
+
+    /// Clears speaker labels (keeps any splits).
+    public mutating func clearSpeakers() {
+        for i in paragraphs.indices { paragraphs[i].speaker = nil }
+    }
+
+    public var hasSpeakers: Bool { paragraphs.contains { $0.speaker != nil } }
+
     // MARK: - Reading
 
     /// Words of speech; marker lines do not count.
@@ -137,18 +203,19 @@ public struct TranscriptDocument: Sendable, Equatable {
     /// of the screenshot folder beside the transcript file (see `ScreenshotStore`).
     public func body(plain: Bool = false, screenshots: String = "") -> String {
         let lines: [String] = paragraphs.compactMap { p in
+            let said = p.speaker.map { "\($0): \(p.text)" } ?? p.text
             if plain {
-                return p.isMarker ? nil : p.text
+                return p.isMarker ? nil : said
             }
             if let image = p.image {
                 return Self.imageLine(offset: p.offset, folder: screenshots, file: image)
             }
-            return p.isMarker ? p.text : "[\(Self.formatOffset(p.offset))] \(p.text)"
+            return p.isMarker ? p.text : "[\(Self.formatOffset(p.offset))] \(said)"
         }
         return lines.joined(separator: "\n\n")
     }
 
-    public struct Frontmatter: Sendable {
+    public struct Frontmatter: Sendable, Codable {
         public var title: String
         public var startedAt: Date
         public var endedAt: Date
@@ -197,6 +264,8 @@ public struct TranscriptDocument: Sendable, Equatable {
         out += "engine: \(Self.yaml(f.engine))\n"
         if let l = f.location, !l.isEmpty { out += "location: \(Self.yaml(l))\n" }
         if let a = f.audio, !a.isEmpty { out += "audio: \(Self.yaml(a))\n" }
+        let voices = Set(paragraphs.compactMap(\.speaker)).count
+        if voices > 0 { out += "speakers: \(voices)\n" }
         out += "---\n\n"
         out += body(screenshots: screenshots)
         out += "\n"

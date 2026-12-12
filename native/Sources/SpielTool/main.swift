@@ -49,6 +49,8 @@ usage:
   spiel transcripts [list|show <n|name>|path [<n|name>]] [--json]
                                               Listen transcripts in ~/Documents/Spiel/Transcripts
   spiel history [--json] [-n N]               recent dictations (read-only)
+  spiel voice enroll <file> [-o PATH]         your voice profile for "Me" in speaker labels
+  spiel voice show|delete [PATH]
   spiel doctor                                models, versions, permissions
   spiel <command> --help                      options for one command
   spiel --version
@@ -70,6 +72,10 @@ usage: spiel transcribe <file|-> [...] [options]
                       over the built-in terms, as the app uses)
   -o, --output PATH   write there instead of stdout; with several files, a folder
                       (created) receiving <name>.<ext> per file
+  --speakers          label who said what (Speaker 1, Speaker 2, …) with the
+                      on-device speaker model (downloaded once, about 21 MB)
+  --me PROFILE        with --speakers: show the voice matching PROFILE (a file from
+                      `spiel voice enroll`, or "default") as "Me"
   -q, --quiet         no progress or diagnostics on stderr
   -h, --help
 
@@ -269,6 +275,16 @@ func runTranscribe(_ args: [String]) async -> Never {
     let glossary = loadGlossary(o.vocab)
     let (session, engine) = await prepareSession(o, glossary: glossary)
 
+    let diarizer = SpeakerDiarizer()
+    var meProfile: VoiceProfile?
+    if let me = o.me {
+        let url = me == "default" ? VoiceProfile.url : URL(fileURLWithPath: me)
+        guard let p = VoiceProfile.load(from: url) else {
+            err("spiel: --me \(me): no voice profile there (make one with `spiel voice enroll <file>`)")
+            finish(.unreadable)
+        }
+        meProfile = p
+    }
     var results: [(input: String, transcript: FileTranscript)] = []
     for (n, input) in inputs.enumerated() {
         let label = inputs.count > 1 ? "[\(n + 1)/\(inputs.count)] \(input.name)" : input.name
@@ -286,7 +302,30 @@ func runTranscribe(_ args: [String]) async -> Never {
             continue
         }
         endLive()
-        let t = outcome.transcript
+        var t = outcome.transcript
+        if o.speakers, !t.segments.isEmpty {
+            do {
+                live("labelling speakers in \(label)…")
+                let d0 = Date()
+                let d = try await diarizer.diarization(input.url)
+                let turns = d.turns
+                var meID: String?
+                if let profile = meProfile {
+                    let m = profile.match(d)
+                    meID = m.me
+                    endLive()
+                    let scores = m.scores.sorted { $0.value > $1.value }
+                        .map { "\($0.key) \(String(format: "%.2f", $0.value)) (\(Int(d.speechSeconds[$0.key] ?? 0)) s)" }
+                    note("spiel: \(label): voice match \(scores.joined(separator: ", ")) → \(m.me ?? "no Me")")
+                }
+                let voices = t.applySpeakers(turns, me: meID)
+                endLive()
+                note("spiel: \(label): \(voices) speaker\(voices == 1 ? "" : "s") labelled (\(Set(turns.map(\.speaker)).count) voice\(Set(turns.map(\.speaker)).count == 1 ? "" : "s") found) in \(String(format: "%.1f", Date().timeIntervalSince(d0))) s")
+            } catch {
+                endLive()
+                err("spiel: \(input.name): speaker labels failed — \(error)")
+            }
+        }
         let secs = Date().timeIntervalSince(t0)
         if !t.errors.isEmpty {
             err("spiel: \(input.name): \(t.errors.count) segment(s) failed — \(t.errors.joined(separator: "; "))")
@@ -512,6 +551,60 @@ func licenseRefusal() -> String? {
         : "spiel: trial ended. Enter a license key in Spiel's menu."
 }
 
+// MARK: - voice
+
+let voiceHelp = """
+usage: spiel voice enroll <file> [-o PATH]   make a voice profile from ~20 s of one person
+                                            reading (default PATH: the saved profile)
+       spiel voice show [PATH]              what is in a profile
+       spiel voice delete [PATH]            delete it
+The profile is a list of numbers from the on-device speaker model, not audio.
+"""
+
+func runVoice(_ args: [String]) async -> Never {
+    guard let sub = args.first, !["-h", "--help"].contains(sub) else { out(voiceHelp + "\n"); finish(args.isEmpty ? .usage : .ok) }
+    var rest = Array(args.dropFirst())
+    var outPath: String?
+    if let i = rest.firstIndex(of: "-o") {
+        guard i + 1 < rest.count else { usageError("-o needs a value", help: voiceHelp) }
+        outPath = rest[i + 1]; rest.removeSubrange(i...(i + 1))
+    }
+    switch sub {
+    case "enroll":
+        guard let file = rest.first else { usageError("enroll needs a file", help: voiceHelp) }
+        guard FileManager.default.fileExists(atPath: file) else { err("spiel: \(file): no such file"); finish(.unreadable) }
+        let dest = outPath.map { URL(fileURLWithPath: $0) } ?? VoiceProfile.url
+        do {
+            let t0 = Date()
+            let d = try await SpeakerDiarizer().diarization(URL(fileURLWithPath: file))
+            switch VoiceProfile.enroll(d, model: SpeakerDiarizer.repoFolder) {
+            case .failure(let e):
+                err("spiel: \(e)")
+                finish(.noSpeech)
+            case .success(let p):
+                try p.save(to: dest)
+                note("spiel: voice profile from \(String(format: "%.1f", p.speechSeconds)) s of speech (\(d.voices.count) voice\(d.voices.count == 1 ? "" : "s") heard) in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+                out(dest.path + "\n")
+                finish(.ok)
+            }
+        } catch {
+            err("spiel: \(file): \(error)")
+            finish(.engine)
+        }
+    case "show":
+        let url = (rest.first ?? outPath).map { URL(fileURLWithPath: $0) } ?? VoiceProfile.url
+        guard let p = VoiceProfile.load(from: url) else { err("spiel: no voice profile at \(url.path)"); finish(.unreadable) }
+        out("\(url.path)\nmodel: \(p.model)\nspeech: \(String(format: "%.1f", p.speechSeconds)) s\ncreated: \(p.createdAt)\nnumbers: \(p.embedding.count)\n")
+        finish(.ok)
+    case "delete":
+        let url = (rest.first ?? outPath).map { URL(fileURLWithPath: $0) } ?? VoiceProfile.url
+        VoiceProfile.delete(at: url)
+        finish(.ok)
+    default:
+        usageError("unknown voice command '\(sub)'", help: voiceHelp)
+    }
+}
+
 // MARK: - dispatch
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -534,6 +627,9 @@ case "transcribe":
     // dispatchMain() rather than a semaphore, so nothing that hops to the main
     // queue can deadlock. runTranscribe always ends the process itself.
     Task.detached { await runTranscribe(rest) }
+    dispatchMain()
+case "voice":
+    Task.detached { await runVoice(rest) }
     dispatchMain()
 case "transcripts":
     runTranscripts(rest)

@@ -20,6 +20,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let inserter = TextInserter()
     private let capture = AudioCapture()
     private let systemAudio = SystemAudioCapture()
+    /// 2.11 speaker labels: the model (~21 MB, downloaded on first Listen) and the
+    /// current Listen's audio, kept until the labels are added after Stop.
+    private let diarizer = SpeakerDiarizer()
+    private var listenTap: PCMTap?
+    private lazy var voiceModel = VoiceSetupModel(diarizer: diarizer)
+    private var voiceWindow: NSWindow?
 
     private var session: DictationSession?
     private var engineReady = false
@@ -502,12 +508,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         levelMeter = LevelMeter()
         do {
             let sys: SystemAudioCapture? = (mode == .listen && SystemAudioCapture.enabled) ? systemAudio : nil
+            let tap: PCMTap? = mode == .listen ? listenTap : nil
             try capture.start(handler: { [weak self] mic in
                 guard let self else { return }
                 let samples = sys?.mix(mic) ?? mic
                 // Synchronous, ordered handoff — see AudioSink. A Task per buffer
                 // has no ordering guarantee and would shuffle mic audio.
                 session.sink.submit(samples)
+                tap?.write(samples)  // the same samples, for speaker labels after Stop
                 // Cheap RMS for the meter; the real VAD is Silero inside the session.
                 var sum: Float = 0
                 for s in samples { sum += s * s }
@@ -897,6 +905,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capture.preferredDeviceUID = settings.microphone?.uid
         DiagnosticLog.write("listen start: title = \"\(listenTitle)\", input device = \(inputDeviceLabel()), vocabulary = \(glossary.count) aliases")
         phase = .starting(.listen)
+        listenTap?.discard(); listenTap = nil
+        if SpeakerLabelSetting.enabled {
+            do { listenTap = try PCMTap(prefix: "spiel-listen") } catch {
+                DiagnosticLog.write("speaker labels off for this Listen: temp audio failed: \(error)")
+            }
+            prepareDiarizer()
+        }
         updateStatusItem()
         Task {
             await session.setGlossary(glossary)
@@ -1028,6 +1043,95 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         listenPanel.setDone(summary: summary, document: doc)
         updateStatusItem()
         runListenStopShortcut()
+        labelSpeakers()
+    }
+
+    // MARK: - Speaker labels (2.11)
+
+    /// Loads (first time: downloads, ~21 MB) the speaker model in the background so
+    /// it is ready by Stop. A failure only means no labels.
+    private func prepareDiarizer() {
+        let d = diarizer
+        Task.detached {
+            if await d.isReady { return }
+            let had = SpeakerDiarizer.isDownloaded
+            do {
+                try await d.prepare()
+                DiagnosticLog.write("speaker model ready in \(String(format: "%.1f", await d.loadSeconds ?? 0)) s (downloaded now: \(!had))")
+            } catch {
+                DiagnosticLog.write("speaker model did not load: \(error)")
+            }
+        }
+    }
+
+    /// After Stop: the transcript is already saved and the Stop Shortcut has run.
+    /// The speaker model goes over the Listen audio in the background, then the
+    /// transcript is saved again with "Me" / "Speaker 1" … on its lines. If a new
+    /// Listen has started by then, the old file is rewritten from its own copy.
+    private func labelSpeakers() {
+        guard let tap = listenTap else { return }
+        listenTap = nil
+        guard let doc = listenDoc, !doc.isEmpty, let url = listenURL, let started = listenStartedAt else {
+            DiagnosticLog.write("speaker labels skipped: \(listenDoc?.isEmpty ?? true ? "no transcript" : "transcript not saved")")
+            tap.discard()
+            return
+        }
+        let front = listenFrontmatter(endedAt: listenEndedAt ?? Date())
+        let shots = listenScreenshots ?? ""
+        let d = diarizer
+        let t0 = Date()
+        Task.detached {
+            tap.finish()
+            defer { tap.discard() }
+            if tap.failed { DiagnosticLog.write("speaker labels skipped: temp audio failed"); return }
+            do {
+                if !(await d.isReady) { try await d.prepare() }
+                let dia = try await d.diarization(tap.url)
+                let match = SpeakerDiarizer.me(in: dia)
+                await MainActor.run {
+                    let voices = Set(dia.turns.map(\.speaker)).count
+                    let best = match.flatMap { $0.scores.values.max() }.map { String(format: "%.2f", $0) } ?? "-"
+                    let meNote = match == nil ? "not set up" : match?.me == nil ? "not matched" : "matched"
+                    var labelled = 0
+                    if self.listenStartedAt == started, self.listenURL != nil, var current = self.listenDoc {
+                        labelled = current.applySpeakers(dia.turns, me: match?.me)
+                        if labelled > 0 {
+                            self.listenDoc = current
+                            self.saveListen()
+                            self.listenPanel.setDocument(current)
+                        }
+                    } else {
+                        var copy = doc
+                        labelled = copy.applySpeakers(dia.turns, me: match?.me)
+                        if labelled > 0, FileManager.default.fileExists(atPath: url.path) {
+                            do { try copy.render(frontmatter: front, screenshots: shots).write(to: url, atomically: true, encoding: .utf8) } catch {
+                                DiagnosticLog.write("speaker labels: could not rewrite the earlier transcript: \(error)")
+                            }
+                        }
+                    }
+                    DiagnosticLog.write("speaker labels: \(voices) voice(s), \(labelled) labelled, Me \(meNote) (best \(best)), \(Int(tap.seconds)) s audio in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+                }
+            } catch {
+                DiagnosticLog.write("speaker labels failed: \(error)")
+            }
+        }
+    }
+
+    @objc private func toggleLabelSpeakers() {
+        SpeakerLabelSetting.enabled.toggle()
+        DiagnosticLog.write("label speakers: \(SpeakerLabelSetting.enabled ? "on" : "off")")
+        updateStatusItem()
+    }
+
+    @objc private func showYourVoice() {
+        voiceModel.canStart = { [weak self] in self?.phase == .idle }
+        voiceModel.preferredDeviceUID = { [weak self] in self?.settings.microphone?.uid }
+        voiceModel.close = { [weak self] in self?.voiceWindow?.performClose(nil) }
+        voiceModel.refresh()
+        let window = voiceWindow ?? makeWindow(title: "Your Voice", view: VoiceSetupView(model: voiceModel),
+                                               size: NSSize(width: 480, height: 330), autosave: "SpielYourVoice")
+        voiceWindow = window
+        present(window)
     }
 
     /// 2.8: the user's chosen Shortcut gets the saved transcript, automatically.
@@ -1065,10 +1169,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Screenshot shortcut, panel camera button, or menu item. Only while Listen is
     /// recording or paused; the shot is the display under the pointer, saved
     /// beside the transcript and linked at the current offset.
-    /// Listen's system audio (2.10). Needs Screen Recording; without it Listen
-    /// still runs on the mic alone and the menu says why.
+    /// Listen's system audio. 2.11: a Core Audio tap on macOS 14.2+ (asks for
+    /// System Audio Recording itself the first time); older systems need Screen
+    /// Recording. Without it Listen still runs on the mic alone and the menu says why.
     private func startSystemAudio(_ sys: SystemAudioCapture) {
-        guard ScreenCapture.hasPermission else {
+        guard !SystemAudioCapture.needsScreenRecording || ScreenCapture.hasPermission else {
             ScreenCapture.requestPermission()
             systemAudioProblem = "System audio needs Screen Recording for Spiel (Privacy & Security). Listening to the mic only."
             DiagnosticLog.write("system audio: no Screen Recording permission — mic only")
@@ -1125,7 +1230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defer { self.screenshotInFlight = false }
             let at = await session.audioSeconds
             do {
-                // 2.10: drag a box (macOS crosshairs; Space for a window, Esc cancels).
+                // 2.11: click a window (macOS window picker; Space for a box, Esc cancels).
                 guard let png = try await ScreenCapture.captureInteractivePNG() else {
                     DiagnosticLog.write("screenshot cancelled")
                     return
@@ -1287,6 +1392,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let transcribe = add("Transcribe Audio File…", #selector(menuTranscribeFile))
         transcribe.isEnabled = phase == .idle
         add("Listen Includes System Audio", #selector(toggleSystemAudio)).state = SystemAudioCapture.enabled ? .on : .off
+        add("Label Speakers After Listen", #selector(toggleLabelSpeakers)).state = SpeakerLabelSetting.enabled ? .on : .off
+        add(VoiceProfile.load() == nil ? "Set Up Your Voice…" : "Your Voice…", #selector(showYourVoice))
 
         // Problems, only when there is one.
         var problems: [NSMenuItem] = []
