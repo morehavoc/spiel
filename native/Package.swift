@@ -25,7 +25,7 @@ let package = Package(
         // so a silent bump is a silent change to what installs code on his Mac. The
         // binary target's checksum is in Sparkle's own manifest at this tag. Keep
         // SPARKLE_VERSION in scripts/release.sh (the signing tools) on the same version.
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1"),
     ],
     targets: [
         .target(
