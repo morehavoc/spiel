@@ -32,6 +32,9 @@ targets:
       - path: ../Sources/SpielCore/ParakeetUnifiedTranscriber.swift
       - path: ../Sources/SpielCore/ModelLoadProgress.swift
       - path: ../Sources/SpielCore/TranscriptDocument.swift
+      - path: ../Sources/SpielCore/RecordingTimeline.swift
+      - path: ../Sources/SpielCore/AudioRecorder.swift
+      - path: ../Sources/SpielCore/RecordingFile.swift
       - path: ../Sources/SpielCore/SpeakerLabels.swift
       - path: ../Sources/SpielCore/SpeakerLabelQueue.swift
       - path: ../Sources/SpielCore/SpeakerDiarizer.swift

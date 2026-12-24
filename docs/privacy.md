@@ -81,7 +81,10 @@ The Mac app never saves audio.
 
 - Transcripts in Spiel Listen's folder in the Files app, until you delete them or the app.
 - Audio recordings, only for meetings where you turn on **Keep audio**: an `.m4a` file next
-  to the transcript, kept until you delete that transcript or the app.
+  to the transcript, kept until you delete that transcript or the app. While the meeting is
+  recording, the audio is held in the app's own storage, left out of backups; it becomes the
+  `.m4a` when you stop. If iOS closes Spiel mid-meeting, or the phone is out of space, that
+  happens the next time you open the app.
 - Location, only with Add location on: the calendar event's location if it has one and you
   chose that meeting, otherwise the place name from Apple. If the place name can't be found,
   the latitude and longitude are written instead. It's stored in that meeting's transcript

@@ -97,6 +97,12 @@ tap one to read, copy or share it.
 - In the **⋯** menu, **Share text…**, **Share Markdown file…** and **Share audio…** (when you
   kept the audio) send it on. **Copy text** copies without timestamps, and **Copy with
   timestamps** keeps them.
+- If you kept the audio, tap a timestamp to hear the recording from there. The recording
+  leaves out the time you were paused, and Spiel allows for that. In a meeting saved by an
+  older version with several long pauses, playback between them can start up to half a
+  minute off.
+- If Spiel is closed in the middle of a meeting, the transcript so far is saved, and so is the
+  recording if you kept the audio: open Spiel again and it's there with the transcript.
 - To delete or share one, swipe left on it on the home screen and tap **Delete** or **Share**. Deleting
   removes the transcript and its audio recording.
 - In the Files app, go to **On My iPhone**, open **Spiel Listen**, then **Spiel →

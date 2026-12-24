@@ -69,7 +69,7 @@ final class VoiceSetupModel: ObservableObject {
 
     private func record() {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString).caf")
-        do { recorder = try AudioRecorder(url: u, pcm: true) } catch {
+        do { recorder = try AudioRecorder(url: u, kind: .labels) } catch {
             phase = .failed("Couldn't start recording.")
             return
         }

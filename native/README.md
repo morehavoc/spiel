@@ -215,6 +215,9 @@ native/
 │   │   ├── DictationSession.swift     # VAD → segment → transcribe → assemble (+ timing on events)
 │   │   ├── TranscriptAssembler.swift  # speech-order reassembly
 │   │   ├── TranscriptDocument.swift   # Listen transcript: paragraphs, markers, frontmatter (pure)
+│   │   ├── RecordingTimeline.swift    # where a timestamp is in the recording, which skips pauses (pure)
+│   │   ├── AudioRecorder.swift        # iPhone: meeting audio to disk, readable after a crash
+│   │   ├── RecordingFile.swift        # iPhone: that recording → the .m4a beside the transcript
 │   │   ├── TranscriptStore.swift      # ~/Documents/Spiel/Transcripts, atomic saves
 │   │   ├── ScreenshotStore.swift      # Listen screenshots: folder beside the transcript, names, moves
 │   │   ├── HotkeyManager.swift        # Carbon global hotkeys (press + release), suspend for the recorder, failure surfaced
