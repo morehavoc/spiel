@@ -17,12 +17,16 @@ Screen Recording.)
 
 ## Who said what
 
-After you stop, Spiel adds speaker labels to the saved transcript within a few seconds:
+After you stop, Spiel adds speaker labels to the saved transcript, usually within a few
+seconds. The panel says **Labelling speakers…** until they're in, then shows them too. You get
 **Me** for your lines and **Speaker 1**, **Speaker 2** … for everyone else. For **Me**,
 choose **Set Up Your Voice…** from the menu once and read the short text aloud (about 20
 seconds). Spiel keeps a voice print made of numbers, never the recording. The speaker model
-is a one-time download of about 21 MB. To turn labels off, uncheck **Label Speakers After
-Listen** in the menu.
+is a one-time download of about 21 MB. To turn labels off, uncheck **Label Speakers** in the
+menu.
+
+The transcript is saved before labelling starts, so if labelling doesn't work you still have
+the plain text. If only one voice is heard, and it isn't yours, nothing is labelled.
 
 ## Start and stop
 
@@ -44,6 +48,12 @@ without the timestamps, **Open** opens the file, and **Done** closes the panel.
 
 To have something happen automatically every time, see
 [Run a Shortcut when Listen stops](shortcuts.md).
+
+## Transcribe a recording
+
+Choose **Transcribe Audio File…** from the menu to turn an audio or video file into the same
+kind of transcript, in the same panel and the same folder. **Label Speakers** covers these
+too: the transcript is saved first, then the labels are added.
 
 ## Where transcripts go
 

@@ -4,7 +4,7 @@ import SpielCore
 import SwiftUI
 
 /// 2.11: Listen's audio — exactly the samples the transcript was made from (mic +
-/// system audio, pauses in neither) — written to a temp 16 kHz mono Float32 CAF,
+/// system audio, pauses in neither; or a transcribed file's own audio) — written to a temp 16 kHz mono Float32 CAF,
 /// so the speaker model's times line up with the segments' raw offsets. Deleted
 /// once the labels are done. Never leaves the Mac.
 final class PCMTap: @unchecked Sendable {
@@ -40,7 +40,8 @@ final class PCMTap: @unchecked Sendable {
     var seconds: Double { Double(frames) / 16_000 }
 }
 
-/// Menu → Label Speakers: on by default. Labels are added after Stop.
+/// Menu → Label Speakers: on by default. Labels are added after Stop, and after
+/// Transcribe Audio File. (The key predates files; renaming it would lose the choice.)
 enum SpeakerLabelSetting {
     static let key = "listenLabelSpeakers"
     static var enabled: Bool {

@@ -45,6 +45,7 @@ final class ListenPanel {
     private var openButton: NSButton!
     private var doneButton: NSButton!
     private var summaryLabel: NSTextField!
+    private var labellingLabel: NSTextField!
     private var titleDelegate: TitleDelegate!
 
     private var doc = TranscriptDocument()
@@ -59,6 +60,8 @@ final class ListenPanel {
 
     private static let bodyFont = NSFont.systemFont(ofSize: 16)
     private static let stampFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    private static let nameFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    private static let nameColor = NSColor(calibratedWhite: 0.85, alpha: 1)
     private static let bright = NSColor(calibratedWhite: 0.96, alpha: 1)
     private static let dim = NSColor(calibratedWhite: 0.70, alpha: 1)
     private static let stampColor = NSColor(calibratedWhite: 0.55, alpha: 1)
@@ -74,6 +77,7 @@ final class ListenPanel {
         titleField.stringValue = title
         titleField.placeholderString = "Untitled"
         summaryLabel.isHidden = true
+        labellingLabel.isHidden = true
         counterLabel.isHidden = false
         meter.isHidden = false
         pauseButton.isHidden = false
@@ -132,6 +136,7 @@ final class ListenPanel {
         tintTimer?.invalidate(); tintTimer = nil
         // Everything reads as "past" once the session is over.
         for i in rendered.indices where !rendered[i].dimmed { applyTint(index: i, dimmed: true) }
+        if autoScroll { scrollToEnd() }
         summaryLabel.stringValue = summary
         summaryLabel.isHidden = false
         counterLabel.isHidden = true
@@ -146,9 +151,22 @@ final class ListenPanel {
         panel?.orderFrontRegardless()
     }
 
+    /// "Labelling speakers…" between Open and Done, finished state only. It has its own
+    /// space in the button row, so nothing moves when it comes or goes.
+    func setLabelling(_ on: Bool) {
+        labellingLabel?.isHidden = !(on && isDone)
+    }
+
     func hide() {
         tintTimer?.invalidate(); tintTimer = nil
         panel?.orderOut(nil)
+    }
+
+    /// Ends any edit of the title now, so a name typed without Return goes to the
+    /// transcript it was typed for, not to the session about to start.
+    func commitTitle() {
+        guard titleField?.currentEditor() != nil else { return }
+        panel?.makeFirstResponder(nil)
     }
 
     var title: String { titleField?.stringValue ?? "" }
@@ -183,6 +201,7 @@ final class ListenPanel {
     /// — the last paragraph grew, or one was appended — touches one range. Anything
     /// else (a marker inserted, a pause correction shifting offsets) rebuilds.
     func setDocument(_ newDoc: TranscriptDocument) {
+        let oldLines = isDone ? doc.paragraphs.map(PanelLine.init) : []
         doc = newDoc
         guard let storage = textView.textStorage else { return }
         let paragraphs = newDoc.paragraphs
@@ -195,7 +214,7 @@ final class ListenPanel {
             return true
         }()
         guard incremental else {
-            rebuild(storage, paragraphs)
+            rebuild(storage, paragraphs, oldLines)
             return
         }
         storage.beginEditing()
@@ -205,24 +224,30 @@ final class ListenPanel {
                 // The newest paragraph grew: replace just its range. It is the last
                 // range in the storage, so nothing after it shifts.
                 let old = rendered[common - 1]
-                let attributed = Self.attributed(paragraphs[common - 1], dimmed: false)
+                // (After Stop, labelling can split it: then it stays dimmed.)
+                let attributed = Self.attributed(paragraphs[common - 1], dimmed: isDone)
                 storage.replaceCharacters(in: old.range, with: attributed)
-                rendered[common - 1] = (newLast, NSRange(location: old.range.location, length: attributed.length), false)
+                rendered[common - 1] = (newLast, NSRange(location: old.range.location, length: attributed.length), isDone)
             }
         }
         for i in common..<paragraphs.count {
             let sep = storage.length == 0 ? "" : "\n\n"
             let start = storage.length + sep.utf16.count
-            let attributed = Self.attributed(paragraphs[i], dimmed: false)
+            let attributed = Self.attributed(paragraphs[i], dimmed: isDone)
             storage.append(NSAttributedString(string: sep, attributes: [.font: Self.bodyFont]))
             storage.append(attributed)
-            rendered.append((Self.line(paragraphs[i]), NSRange(location: start, length: attributed.length), false))
+            rendered.append((Self.line(paragraphs[i]), NSRange(location: start, length: attributed.length), isDone))
         }
         storage.endEditing()
-        if autoScroll { textView.scrollToEndOfDocument(nil) }
+        if autoScroll { scrollToEnd() }
     }
 
-    private func rebuild(_ storage: NSTextStorage, _ paragraphs: [TranscriptDocument.Paragraph]) {
+    private func rebuild(_ storage: NSTextStorage, _ paragraphs: [TranscriptDocument.Paragraph], _ oldLines: [PanelLine]) {
+        // Labels landing on a finished transcript someone has scrolled up in: keep the
+        // same words at the top. (Replacing the text can itself report a scroll, so
+        // whether to follow the end is decided before.)
+        let follow = autoScroll
+        let keep = !follow && !oldLines.isEmpty && oldLines.count == rendered.count ? topPosition(oldLines) : nil
         rendered.removeAll()
         let out = NSMutableAttributedString()
         let now = Date()
@@ -234,14 +259,10 @@ final class ListenPanel {
             out.append(a)
         }
         storage.setAttributedString(out)
-        if autoScroll { textView.scrollToEndOfDocument(nil) }
+        if follow { scrollToEnd() } else if let keep { scroll(to: keep, paragraphs.map(PanelLine.init)) }
     }
 
-    /// The identity of a rendered paragraph: offset + text, so a pause correction
-    /// that shifts an offset counts as a change.
-    private static func line(_ p: TranscriptDocument.Paragraph) -> String {
-        p.isMarker ? p.text : "[\(TranscriptDocument.formatOffset(p.offset))] \(p.text)"
-    }
+    private static func line(_ p: TranscriptDocument.Paragraph) -> String { PanelLine(p).string }
 
     private static func attributed(_ p: TranscriptDocument.Paragraph, dimmed: Bool) -> NSAttributedString {
         let para = NSMutableParagraphStyle()
@@ -253,13 +274,62 @@ final class ListenPanel {
                 .foregroundColor: markerColor, .paragraphStyle: para,
             ])
         }
-        let s = NSMutableAttributedString(string: "[\(TranscriptDocument.formatOffset(p.offset))] ", attributes: [
+        let line = PanelLine(p)
+        let s = NSMutableAttributedString(string: line.stamp, attributes: [
             .font: stampFont, .foregroundColor: stampColor, .paragraphStyle: para,
         ])
-        s.append(NSAttributedString(string: p.text, attributes: [
+        if !line.name.isEmpty {
+            s.append(NSAttributedString(string: line.name, attributes: [
+                .font: nameFont, .foregroundColor: nameColor, .paragraphStyle: para,
+            ]))
+        }
+        s.append(NSAttributedString(string: line.text, attributes: [
             .font: bodyFont, .foregroundColor: dimmed ? dim : bright, .paragraphStyle: para,
         ]))
         return s
+    }
+
+    // MARK: - Reading position
+
+    private func scrollToEnd() {
+        // A finished transcript is dimmed or re-cut all at once, and the text view then
+        // only estimates its height: without a full layout "the end" lands pages short.
+        // Not while live, where this runs for every sentence.
+        if isDone, let tlm = textView.textLayoutManager { tlm.ensureLayout(for: tlm.documentRange) }
+        textView.scrollToEndOfDocument(nil)
+    }
+
+    /// The transcript position at the top of the visible text (see `PanelLine`).
+    private func topPosition(_ shown: [PanelLine]) -> Int {
+        // The first line at least half visible. Asked of the layout itself: the text view's
+        // own point-to-character lookup answers with the start of a long paragraph.
+        guard let tlm = textView.textLayoutManager, let content = tlm.textContentManager else { return 0 }
+        tlm.ensureLayout(for: tlm.documentRange)
+        let y = scrollView.contentView.bounds.minY - textView.textContainerInset.height
+        guard let fragment = tlm.textLayoutFragment(for: CGPoint(x: 1, y: max(0, y))) else { return 0 }
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        let lines = fragment.textLineFragments
+        let line = lines.first { fragment.layoutFragmentFrame.minY + $0.typographicBounds.midY >= y } ?? lines.last
+        let index = start + (line?.characterRange.location ?? 0)
+        guard let i = rendered.lastIndex(where: { $0.range.location <= index }) else { return 0 }
+        return PanelLine.position(in: shown, line: i, offset: index - rendered[i].range.location)
+    }
+
+    private func scroll(to position: Int, _ lines: [PanelLine]) {
+        guard let at = PanelLine.find(position, in: lines), at.line < rendered.count,
+              let tlm = textView.textLayoutManager, let content = tlm.textContentManager else { return }
+        tlm.ensureLayout(for: tlm.documentRange)
+        let index = rendered[at.line].range.location + at.offset
+        guard let loc = content.location(content.documentRange.location, offsetBy: index) else { return }
+        var y: CGFloat?
+        tlm.enumerateTextSegments(in: NSTextRange(location: loc), type: .standard, options: []) { _, frame, _, _ in
+            y = frame.minY
+            return false
+        }
+        guard let y else { return }
+        let limit = max(0, textView.frame.height - scrollView.contentView.bounds.height)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y + textView.textContainerInset.height), limit)))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     /// Once a second: dim paragraphs whose age just crossed the threshold. Walks
@@ -281,7 +351,7 @@ final class ListenPanel {
         let p = doc.paragraphs[i]
         rendered[i].dimmed = dimmed
         guard !p.isMarker else { return }
-        let stampLength = "[\(TranscriptDocument.formatOffset(p.offset))] ".utf16.count
+        let stampLength = PanelLine(p).prefixLength
         let r = rendered[i].range
         guard r.length > stampLength, r.location + r.length <= storage.length else { return }
         storage.addAttribute(.foregroundColor, value: dimmed ? Self.dim : Self.bright,
@@ -348,6 +418,11 @@ final class ListenPanel {
         summary.isHidden = true
         summaryLabel = summary
 
+        let labelling = Self.label(size: 11, color: Self.stampColor)
+        labelling.stringValue = LabellingHint.text
+        labelling.isHidden = true
+        labellingLabel = labelling
+
         // Body ------------------------------------------------------------
         // The scroll view starts at its final width (the panel width less the 10 pt
         // margins the constraints below give it). A text view's flexible-width
@@ -404,7 +479,7 @@ final class ListenPanel {
         screenshotButton.controlSize = .small
         screenshotButton.toolTip = "Take Screenshot"
 
-        for v in [title, bars, counter, summary, scroll, pill, pauseButton, stopButton, screenshotButton, copyButton, openButton, doneButton] as [NSView] {
+        for v in [title, bars, counter, summary, scroll, pill, pauseButton, stopButton, screenshotButton, copyButton, openButton, labelling, doneButton] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
         }
@@ -449,6 +524,9 @@ final class ListenPanel {
             openButton.bottomAnchor.constraint(equalTo: copyButton.bottomAnchor),
             doneButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -m),
             doneButton.bottomAnchor.constraint(equalTo: copyButton.bottomAnchor),
+            labelling.trailingAnchor.constraint(equalTo: doneButton.leadingAnchor, constant: -10),
+            labelling.leadingAnchor.constraint(greaterThanOrEqualTo: openButton.trailingAnchor, constant: 8),
+            labelling.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor),
         ])
         panel = p
     }
@@ -485,7 +563,7 @@ final class ListenPanel {
     @objc private func jumpToNewest() {
         autoScroll = true
         newestPill.isHidden = true
-        textView.scrollToEndOfDocument(nil)
+        scrollToEnd()
     }
 
     @objc private func pauseTapped() {

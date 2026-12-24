@@ -34,7 +34,7 @@ connection, the service on the other end sees your IP address.
 - License activation with Gumroad when you enter a key, and a license check about once a
   week. Spiel sends your license key and Spiel's product ID.
 - Speaker model download from Hugging Face (about 21 MB), once, the first time you use
-  Listen with **Label Speakers After Listen** on, or set up **Your Voice**.
+  Listen or transcribe a file with **Label Speakers** on, or set up **Your Voice**.
 - Update checks with GitHub, where Spiel's updates are published. They happen automatically
   if you allowed it, or when you choose **Check for Updates…**.
 
@@ -55,8 +55,8 @@ connection, the service on the other end sees your IP address.
 
 - Listen transcripts, and any screenshots you take during Listen, in
   `~/Documents/Spiel/Transcripts`. Kept until you delete them.
-- While Listen is recording with speaker labels on, a temporary copy of its audio, deleted
-  as soon as the labels are added after you stop.
+- While Listen is recording, or a file is being transcribed, with **Label Speakers** on, a
+  temporary copy of the audio, deleted as soon as the labels are added.
 - Your voice print (numbers from the speaker model, not a recording), if you set up **Your
   Voice**, in `~/Library/Application Support/Spiel`, until you choose **Forget My Voice**.
 - Dictation History in `~/Library/Application Support/Spiel`, unless you turn History off.

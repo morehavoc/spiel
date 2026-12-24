@@ -1460,6 +1460,7 @@ enum SelfTest {
         await tests29()
         speakerTests()
         labelQueueTests()
+        await macFileLabelTests()
         recordingTests()
 
         print("\n\(checks - failures)/\(checks) checks passed")
