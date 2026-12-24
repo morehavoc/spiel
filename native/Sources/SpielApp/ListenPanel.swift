@@ -45,6 +45,7 @@ final class ListenPanel {
     private var openButton: NSButton!
     private var doneButton: NSButton!
     private var summaryLabel: NSTextField!
+    private var labellingLabel: NSTextField!
     private var titleDelegate: TitleDelegate!
 
     private var doc = TranscriptDocument()
@@ -74,6 +75,7 @@ final class ListenPanel {
         titleField.stringValue = title
         titleField.placeholderString = "Untitled"
         summaryLabel.isHidden = true
+        labellingLabel.isHidden = true
         counterLabel.isHidden = false
         meter.isHidden = false
         pauseButton.isHidden = false
@@ -146,6 +148,12 @@ final class ListenPanel {
         panel?.orderFrontRegardless()
     }
 
+    /// "Labelling speakers…" between Open and Done, finished state only. It has its own
+    /// space in the button row, so nothing moves when it comes or goes.
+    func setLabelling(_ on: Bool) {
+        labellingLabel?.isHidden = !(on && isDone)
+    }
+
     func hide() {
         tintTimer?.invalidate(); tintTimer = nil
         panel?.orderOut(nil)
@@ -205,18 +213,19 @@ final class ListenPanel {
                 // The newest paragraph grew: replace just its range. It is the last
                 // range in the storage, so nothing after it shifts.
                 let old = rendered[common - 1]
-                let attributed = Self.attributed(paragraphs[common - 1], dimmed: false)
+                // (After Stop, labelling can split it: then it stays dimmed.)
+                let attributed = Self.attributed(paragraphs[common - 1], dimmed: isDone)
                 storage.replaceCharacters(in: old.range, with: attributed)
-                rendered[common - 1] = (newLast, NSRange(location: old.range.location, length: attributed.length), false)
+                rendered[common - 1] = (newLast, NSRange(location: old.range.location, length: attributed.length), isDone)
             }
         }
         for i in common..<paragraphs.count {
             let sep = storage.length == 0 ? "" : "\n\n"
             let start = storage.length + sep.utf16.count
-            let attributed = Self.attributed(paragraphs[i], dimmed: false)
+            let attributed = Self.attributed(paragraphs[i], dimmed: isDone)
             storage.append(NSAttributedString(string: sep, attributes: [.font: Self.bodyFont]))
             storage.append(attributed)
-            rendered.append((Self.line(paragraphs[i]), NSRange(location: start, length: attributed.length), false))
+            rendered.append((Self.line(paragraphs[i]), NSRange(location: start, length: attributed.length), isDone))
         }
         storage.endEditing()
         if autoScroll { textView.scrollToEndOfDocument(nil) }
@@ -348,6 +357,11 @@ final class ListenPanel {
         summary.isHidden = true
         summaryLabel = summary
 
+        let labelling = Self.label(size: 11, color: Self.stampColor)
+        labelling.stringValue = LabellingHint.text
+        labelling.isHidden = true
+        labellingLabel = labelling
+
         // Body ------------------------------------------------------------
         // The scroll view starts at its final width (the panel width less the 10 pt
         // margins the constraints below give it). A text view's flexible-width
@@ -404,7 +418,7 @@ final class ListenPanel {
         screenshotButton.controlSize = .small
         screenshotButton.toolTip = "Take Screenshot"
 
-        for v in [title, bars, counter, summary, scroll, pill, pauseButton, stopButton, screenshotButton, copyButton, openButton, doneButton] as [NSView] {
+        for v in [title, bars, counter, summary, scroll, pill, pauseButton, stopButton, screenshotButton, copyButton, openButton, labelling, doneButton] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
         }
@@ -449,6 +463,9 @@ final class ListenPanel {
             openButton.bottomAnchor.constraint(equalTo: copyButton.bottomAnchor),
             doneButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -m),
             doneButton.bottomAnchor.constraint(equalTo: copyButton.bottomAnchor),
+            labelling.trailingAnchor.constraint(equalTo: doneButton.leadingAnchor, constant: -10),
+            labelling.leadingAnchor.constraint(greaterThanOrEqualTo: openButton.trailingAnchor, constant: 8),
+            labelling.centerYAnchor.constraint(equalTo: doneButton.centerYAnchor),
         ])
         panel = p
     }

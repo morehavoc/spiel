@@ -44,8 +44,8 @@ entries until you clear them.
 
 ### Can it record system audio, or tell speakers apart?
 
-Not yet. Listen only hears the microphone, and there are no speaker labels. See
-[Listen](listen.md).
+Yes, both. Listen records your microphone and what your Mac is playing, and labels who said
+what after you stop. Files you transcribe get labels too. See [Listen](listen.md).
 
 ### Does the iPhone app sync with the Mac?
 

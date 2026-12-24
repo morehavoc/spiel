@@ -21,9 +21,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let capture = AudioCapture()
     private let systemAudio = SystemAudioCapture()
     /// 2.11 speaker labels: the model (~21 MB, downloaded on first Listen) and the
-    /// current Listen's audio, kept until the labels are added after Stop.
+    /// current Listen's (or file's) audio, kept until the labels are added after Stop.
     private let diarizer = SpeakerDiarizer()
     private var listenTap: PCMTap?
+    /// Transcripts still being labelled, the newest one's task, and whether the panel says so.
+    private var labelRuns: [LabelRun] = []
+    private var labelTask: Task<Void, Never>?
+    private var labellingHint = LabellingHint()
     private lazy var voiceModel = VoiceSetupModel(diarizer: diarizer)
     private var voiceWindow: NSWindow?
 
@@ -382,9 +386,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch event {
         case .speechStarted, .segmentCaptured:
             break
-        case .textReleased(let t, let at, let gap, _):
+        case .textReleased(let t, let at, let gap, let end):
             let before = doc.paragraphs.count
-            doc.append(text: t, startOffset: at, gapBefore: gap)
+            // The end time lets the speaker labels split a segment that holds two voices.
+            doc.append(text: t, startOffset: at, gapBefore: gap, endOffset: end)
             listenDoc = doc
             consecutiveFailures = 0
             listenPanel.setDocument(doc)
@@ -579,6 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             consecutiveFailures = 0
             listenSaveErrorNotified = false
             listenPanel.begin(title: listenTitle, document: doc)
+            labellingHint.show(session: listenStartedAt)
             listenPanel.onTitleChanged = { [weak self] title in
                 Task { @MainActor in
                     guard let self else { return }
@@ -776,6 +782,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         consecutiveFailures = 0
         listenSaveErrorNotified = false
         listenPanel.beginFile(title: listenTitle, document: listenDoc!)
+        labellingHint.show(session: started)
+        openListenTap()
+        let tap = listenTap
         listenPanel.onTitleChanged = { [weak self] title in
             Task { @MainActor in
                 guard let self else { return }
@@ -796,11 +805,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await session.setGlossary(glossary)
             await session.reset()
             do {
-                let report = try await FileTranscriber.feed(url, session: session) { done, total in
+                let report = try await FileTranscriber.feed(url, session: session, progress: { done, total in
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated { self.noteFileProgress(done: done, total: total) }
                     }
-                }
+                }, tap: { tap?.write($0) })
                 self.finishFile(report: report, session: session)
             } catch is CancellationError {
                 await session.reset()
@@ -846,6 +855,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DiagnosticLog.write("file transcription finished: \(lastSession!) (\(report.errors.count) errors)")
         listenPanel.setDone(summary: summary, document: doc)
         endFile()
+        labelSpeakers()
     }
 
     /// Cancel throws the partial transcript away; it would read as a whole one later.
@@ -853,6 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url = listenURL { try? FileManager.default.removeItem(at: url) }
         listenURL = nil
         listenDoc = nil
+        listenTap?.discard(); listenTap = nil
         DiagnosticLog.write("file transcription cancelled")
         listenPanel.hide()
         endFile()
@@ -870,6 +881,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Notifier.post(title: "Spiel could not read that file", body: "\(error)")
         }
         endFile()
+        labelSpeakers()  // what it did get is saved, so label that; with nothing, only cleans up
     }
 
     // MARK: - Listen
@@ -905,13 +917,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capture.preferredDeviceUID = settings.microphone?.uid
         DiagnosticLog.write("listen start: title = \"\(listenTitle)\", input device = \(inputDeviceLabel()), vocabulary = \(glossary.count) aliases")
         phase = .starting(.listen)
-        listenTap?.discard(); listenTap = nil
-        if SpeakerLabelSetting.enabled {
-            do { listenTap = try PCMTap(prefix: "spiel-listen") } catch {
-                DiagnosticLog.write("speaker labels off for this Listen: temp audio failed: \(error)")
-            }
-            prepareDiarizer()
-        }
+        openListenTap()
         updateStatusItem()
         Task {
             await session.setGlossary(glossary)
@@ -1009,6 +1015,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             try TranscriptStore.save(text, to: url, replacing: listenURL)
             listenURL = url
+            if let run = labelRuns.first(where: { $0.started == started }) {
+                run.url = url
+                run.front = listenFrontmatter(endedAt: listenEndedAt ?? Date())
+                run.screenshots = listenScreenshots ?? ""
+            }
         } catch {
             // The old file still links the old folder name: put the folder back.
             if let before = screenshotsBefore, let old = listenURL, before != listenScreenshots {
@@ -1064,10 +1075,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// After Stop: the transcript is already saved and the Stop Shortcut has run.
-    /// The speaker model goes over the Listen audio in the background, then the
-    /// transcript is saved again with "Me" / "Speaker 1" … on its lines. If a new
-    /// Listen has started by then, the old file is rewritten from its own copy.
+    /// Opens the temp audio the labels are made from, when labels are on, and gets the
+    /// speaker model ready. Without it the transcript is simply not labelled.
+    private func openListenTap() {
+        listenTap?.discard(); listenTap = nil
+        guard SpeakerLabelSetting.enabled else { return }
+        do { listenTap = try PCMTap(prefix: "spiel-listen") } catch {
+            DiagnosticLog.write("speaker labels off for this transcript: temp audio failed: \(error)")
+        }
+        prepareDiarizer()
+    }
+
+    /// One transcript being labelled. Its own copy of everything needed to rewrite the
+    /// file, because a new Listen may own `listenDoc` by the time the labels are ready;
+    /// `saveListen` keeps the copy's name and title up to date until then.
+    private final class LabelRun {
+        let started: Date
+        var doc: TranscriptDocument
+        var url: URL
+        var front: TranscriptDocument.Frontmatter
+        var screenshots: String
+        init(started: Date, doc: TranscriptDocument, url: URL, front: TranscriptDocument.Frontmatter, screenshots: String) {
+            self.started = started; self.doc = doc; self.url = url; self.front = front; self.screenshots = screenshots
+        }
+    }
+
+    /// After Stop, or after a file: the transcript is already saved (and Listen's Stop
+    /// Shortcut has run). The speaker model goes over the same audio in the background,
+    /// then the transcript is saved again with "Me" / "Speaker 1" … on its lines. If a
+    /// new Listen or file has started by then, the old file is rewritten from its own
+    /// copy. Whatever goes wrong here, the plain transcript stays as saved.
     private func labelSpeakers() {
         guard let tap = listenTap else { return }
         listenTap = nil
@@ -1076,45 +1113,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tap.discard()
             return
         }
-        let front = listenFrontmatter(endedAt: listenEndedAt ?? Date())
-        let shots = listenScreenshots ?? ""
+        let run = LabelRun(started: started, doc: doc, url: url,
+                           front: listenFrontmatter(endedAt: listenEndedAt ?? Date()), screenshots: listenScreenshots ?? "")
+        labelRuns.append(run)
+        labellingHint.began(started)
+        listenPanel.setLabelling(labellingHint.isVisible)
         let d = diarizer
-        let t0 = Date()
-        Task.detached {
-            tap.finish()
-            defer { tap.discard() }
-            if tap.failed { DiagnosticLog.write("speaker labels skipped: temp audio failed"); return }
-            do {
-                if !(await d.isReady) { try await d.prepare() }
-                let dia = try await d.diarization(tap.url)
-                let match = SpeakerDiarizer.me(in: dia)
-                await MainActor.run {
-                    let voices = Set(dia.turns.map(\.speaker)).count
-                    let best = match.flatMap { $0.scores.values.max() }.map { String(format: "%.2f", $0) } ?? "-"
-                    let meNote = match == nil ? "not set up" : match?.me == nil ? "not matched" : "matched"
-                    var labelled = 0
-                    if self.listenStartedAt == started, self.listenURL != nil, var current = self.listenDoc {
-                        labelled = current.applySpeakers(dia.turns, me: match?.me)
-                        if labelled > 0 {
-                            self.listenDoc = current
-                            self.saveListen()
-                            self.listenPanel.setDocument(current)
-                        }
-                    } else {
-                        var copy = doc
-                        labelled = copy.applySpeakers(dia.turns, me: match?.me)
-                        if labelled > 0, FileManager.default.fileExists(atPath: url.path) {
-                            do { try copy.render(frontmatter: front, screenshots: shots).write(to: url, atomically: true, encoding: .utf8) } catch {
-                                DiagnosticLog.write("speaker labels: could not rewrite the earlier transcript: \(error)")
-                            }
-                        }
-                    }
-                    DiagnosticLog.write("speaker labels: \(voices) voice(s), \(labelled) labelled, Me \(meNote) (best \(best)), \(Int(tap.seconds)) s audio in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
+        let previous = labelTask
+        // No App Nap and no idle sleep: an hour-long file takes a while to label.
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                             reason: "Labelling speakers")
+        labelTask = Task {
+            await previous?.value  // one at a time: the speaker model is not reentrant
+            let t0 = Date()
+            let result = await Task.detached { () -> Result<SpeakerDiarization, Error> in
+                tap.finish()
+                defer { tap.discard() }
+                if tap.failed { return .failure(CocoaError(.fileWriteUnknown)) }
+                do { return .success(try await d.diarization(tap.url)) } catch { return .failure(error) }
+            }.value
+            switch result {
+            case .success(let dia): applyLabels(dia, to: run, seconds: tap.seconds, since: t0)
+            case .failure(let error): DiagnosticLog.write("speaker labels failed: \(error)")
+            }
+            labelRuns.removeAll { $0 === run }
+            labellingHint.ended(started)
+            listenPanel.setLabelling(labellingHint.isVisible)
+            ProcessInfo.processInfo.endActivity(activity)
+        }
+    }
+
+    private func applyLabels(_ dia: SpeakerDiarization, to run: LabelRun, seconds: Double, since t0: Date) {
+        let match = SpeakerDiarizer.me(in: dia)
+        let voices = Set(dia.turns.map(\.speaker)).count
+        let best = match.flatMap { $0.scores.values.max() }.map { String(format: "%.2f", $0) } ?? "-"
+        let meNote = match == nil ? "not set up" : match?.me == nil ? "not matched" : "matched"
+        var labelled = 0
+        if listenStartedAt == run.started, listenURL != nil, var current = listenDoc {
+            labelled = current.applySpeakers(dia.turns, me: match?.me)
+            if labelled > 0 {
+                listenDoc = current
+                saveListen()
+                listenPanel.setDocument(current)
+            }
+        } else {
+            labelled = run.doc.applySpeakers(dia.turns, me: match?.me)
+            if labelled > 0, FileManager.default.fileExists(atPath: run.url.path) {
+                do { try TranscriptStore.save(run.doc.render(frontmatter: run.front, screenshots: run.screenshots), to: run.url, replacing: run.url) } catch {
+                    DiagnosticLog.write("speaker labels: could not rewrite the earlier transcript: \(error)")
                 }
-            } catch {
-                DiagnosticLog.write("speaker labels failed: \(error)")
             }
         }
+        DiagnosticLog.write("speaker labels: \(voices) voice(s), \(labelled) labelled, Me \(meNote) (best \(best)), \(Int(seconds)) s audio in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
     }
 
     @objc private func toggleLabelSpeakers() {
@@ -1392,7 +1442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let transcribe = add("Transcribe Audio File…", #selector(menuTranscribeFile))
         transcribe.isEnabled = phase == .idle
         add("Listen Includes System Audio", #selector(toggleSystemAudio)).state = SystemAudioCapture.enabled ? .on : .off
-        add("Label Speakers After Listen", #selector(toggleLabelSpeakers)).state = SpeakerLabelSetting.enabled ? .on : .off
+        add("Label Speakers", #selector(toggleLabelSpeakers)).state = SpeakerLabelSetting.enabled ? .on : .off
         add(VoiceProfile.load() == nil ? "Set Up Your Voice…" : "Your Voice…", #selector(showYourVoice))
 
         // Problems, only when there is one.

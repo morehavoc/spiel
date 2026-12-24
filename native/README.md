@@ -163,10 +163,15 @@ It keeps going until you press ⌘⇧L again or click Stop. Pause is a button.
   `[missed ~8 s at 31:07]` (a segment the engine failed on — a gap, not a stop).
 - Offsets come from the audio sample counter, never the wall clock, with pauses added
   back so `[31:07]` means 31 minutes into the meeting.
-- Mic-only. The Yeti hears both sides of a call played through speakers; there is no
-  system-audio tap and no speaker separation.
+- Hears the microphone and, by default, system audio (2.11, `SystemAudio.swift`).
+- **Speaker labels** (2.11; menu → Label Speakers, on by default) are added after Stop, and
+  after Transcribe Audio File…. Both write the exact samples the transcript was made from to
+  a temp CAF (`PCMTap`), save the plain transcript first, label in the background one at a
+  time, save again, and delete the CAF. The finished panel shows "Labelling speakers…"
+  (`LabellingHint`) while its own transcript is being labelled.
 - ⌘⇧D during Listen is refused with a reason (one microphone, one session). Listen never
-  pastes, never touches Secure Input, and never writes audio to disk — text only.
+  pastes, never touches Secure Input, and keeps no audio: only the temp copy for
+  speaker labels, deleted once they are added.
 - When you stop, the panel shows the summary and Copy (plain text) / Open (the file) /
   Done. Nothing else happens with the file; it is yours.
 
@@ -228,6 +233,7 @@ native/
 │   │   ├── FileTranscription.swift    # file reader (AVAssetReader), file → session, text/md/srt/vtt/json
 │   │   ├── ToolArguments.swift        # `spiel` argument parsing + exit codes
 │   │   ├── ModelSetup.swift           # model download progress, models on disk, setup checklist
+│   │   ├── LabellingHint.swift        # when the Listen panel says "Labelling speakers…"
 │   │   ├── ListenTranscripts.swift    # `spiel transcripts` listing
 │   │   ├── CommandLineInstaller.swift # ~/.local/bin/spiel symlink
 │   │   └── Version.swift              # the version (bundle.sh + spiel --version read it)
@@ -237,7 +243,8 @@ native/
 │   │   ├── SelfTest.swift             # the only test harness (no XCTest here)
 │   │   ├── SelfTest25.swift           # 2.5: spiel contract, formats, file pipeline, setup, installer
 │   │   ├── SelfTest26.swift           # 2.6: license gate, release rules
-│   │   └── SelfTest27.swift           # 2.7: screenshot markers, files, shortcut, diagnostics
+│   │   ├── SelfTest27.swift           # 2.7: screenshot markers, files, shortcut, diagnostics
+│   │   └── SelfTestMacLabels.swift    # Mac: labels for a transcribed file, the labelling hint
 │   └── SpielApp/           # menu-bar app
 │       ├── main.swift                 # AppDelegate, menu, dictation + Listen lifecycle
 │       ├── RecordingPanel.swift       # floating level-meter panel (dictation)
@@ -261,7 +268,7 @@ updates): see [RELEASING.md](RELEASING.md). A source build has no license gate.
 
 ```
 swift build -c release
-.build/release/spiel-cli selftest     # 670/670 expected
+.build/release/spiel-cli selftest     # 688/688 expected
 ./scripts/bundle.sh release           # → build/Spiel.app (+ Contents/Helpers/spiel)
 ```
 

@@ -323,12 +323,16 @@ public enum FileTranscriber {
     /// same `.textReleased` a live mic gives them. Cancelling throws `CancellationError`
     /// and leaves the session needing a `reset()`.
     /// `progress(sentSeconds, totalSeconds)`: total is 0 when the file does not say.
+    /// `tap` gets the exact samples the session gets, in order, so speaker turns found
+    /// in them line up with the segments' times (and a video's audio track works too).
     public static func feed(_ url: URL, session: DictationSession,
-                            progress: (@Sendable (Double, Double) -> Void)? = nil) async throws -> DictationSession.Report {
+                            progress: (@Sendable (Double, Double) -> Void)? = nil,
+                            tap: (@Sendable ([Float]) -> Void)? = nil) async throws -> DictationSession.Report {
         let total = await AudioFileReader.duration(url) ?? 0
         var sent = 0.0
         try await AudioFileReader.read(url) { samples in
             session.sink.submit(samples)
+            tap?(samples)
             sent += Double(samples.count) / AudioCapture.sampleRate
             progress?(sent, total)
             while true {
