@@ -34,6 +34,9 @@ public struct TranscriptDocument: Sendable, Equatable, Codable {
         /// The released segments this paragraph was built from, in raw audio time,
         /// so `applySpeakers` can split it where the voice changes.
         var segments: [Segment] = []
+        /// On a `[paused …]` marker: the pause's exact length, which its text rounds.
+        /// Optional so a labelling job saved by an older version still decodes.
+        var pause: TimeInterval? = nil
     }
 
     struct Segment: Sendable, Equatable, Codable {
@@ -106,7 +109,7 @@ public struct TranscriptDocument: Sendable, Equatable, Codable {
     /// offsets shift by the pause so they stay wall-clock-true.
     public mutating func notePause(seconds: TimeInterval, atOffset: TimeInterval, now: Date = Date()) {
         guard seconds > 0 else { return }
-        addMarker("[paused \(Self.formatDuration(seconds))]", rawOffset: atOffset, now: now)
+        addMarker("[paused \(Self.formatDuration(seconds))]", rawOffset: atOffset, now: now, pause: seconds)
         pauseCorrection += seconds
     }
 
@@ -126,9 +129,9 @@ public struct TranscriptDocument: Sendable, Equatable, Codable {
     /// Markers go at the end, except before trailing screenshots that are later
     /// than them — a pause marker is booked when the pause ENDS, after any
     /// screenshot taken during it.
-    private mutating func addMarker(_ text: String, rawOffset: TimeInterval, now: Date) {
+    private mutating func addMarker(_ text: String, rawOffset: TimeInterval, now: Date, pause: TimeInterval? = nil) {
         let offset = rawOffset + pauseCorrection
-        paragraphs.insert(Paragraph(offset: offset, text: text, isMarker: true, appendedAt: now, rawStart: rawOffset),
+        paragraphs.insert(Paragraph(offset: offset, text: text, isMarker: true, appendedAt: now, rawStart: rawOffset, pause: pause),
                           at: insertionIndex(forDisplayOffset: offset))
     }
 
@@ -263,7 +266,13 @@ public struct TranscriptDocument: Sendable, Equatable, Codable {
         }
         out += "engine: \(Self.yaml(f.engine))\n"
         if let l = f.location, !l.isEmpty { out += "location: \(Self.yaml(l))\n" }
-        if let a = f.audio, !a.isEmpty { out += "audio: \(Self.yaml(a))\n" }
+        if let a = f.audio, !a.isEmpty {
+            out += "audio: \(Self.yaml(a))\n"
+            // The recording skips pauses and the stamps don't; the markers round them
+            // (see RecordingTimeline). One number per marker, in seconds, in order.
+            let pauses = paragraphs.compactMap(\.pause)
+            if !pauses.isEmpty { out += "pauses: \(RecordingTimeline.format(pauses))\n" }
+        }
         let voices = Set(paragraphs.compactMap(\.speaker)).count
         if voices > 0 { out += "speakers: \(voices)\n" }
         out += "---\n\n"

@@ -215,6 +215,9 @@ native/
 │   │   ├── DictationSession.swift     # VAD → segment → transcribe → assemble (+ timing on events)
 │   │   ├── TranscriptAssembler.swift  # speech-order reassembly
 │   │   ├── TranscriptDocument.swift   # Listen transcript: paragraphs, markers, frontmatter (pure)
+│   │   ├── RecordingTimeline.swift    # where a timestamp is in the recording, which skips pauses (pure)
+│   │   ├── AudioRecorder.swift        # iPhone: meeting audio to disk, readable after a crash
+│   │   ├── RecordingFile.swift        # iPhone: that recording → the .m4a beside the transcript
 │   │   ├── TranscriptStore.swift      # ~/Documents/Spiel/Transcripts, atomic saves
 │   │   ├── ScreenshotStore.swift      # Listen screenshots: folder beside the transcript, names, moves
 │   │   ├── HotkeyManager.swift        # Carbon global hotkeys (press + release), suspend for the recorder, failure surfaced
@@ -261,7 +264,7 @@ updates): see [RELEASING.md](RELEASING.md). A source build has no license gate.
 
 ```
 swift build -c release
-.build/release/spiel-cli selftest     # 670/670 expected
+.build/release/spiel-cli selftest     # 694/694 expected
 ./scripts/bundle.sh release           # → build/Spiel.app (+ Contents/Helpers/spiel)
 ```
 

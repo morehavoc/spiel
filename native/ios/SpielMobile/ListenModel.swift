@@ -84,6 +84,7 @@ final class ListenModel: ObservableObject {
     /// are labelled in the background after Stop instead; see SpeakerLabelWorker).
     @Published private(set) var labellingSpeakers = false
     private let labels = SpeakerLabelWorker.shared
+    private let recordings = RecordingFinisher.shared
     /// The New Meeting sheet's switch (on unless turned off); also used for files.
     static var labelSpeakers: Bool { UserDefaults.standard.object(forKey: "labelSpeakers") as? Bool ?? true }
     private let meter = LevelMeter()
@@ -105,6 +106,9 @@ final class ListenModel: ObservableObject {
         if let adopted { speechModel = adopted }
         DiagnosticLog.write("app launched: build \(Self.currentBuild), speech model: \(adopted?.engineName ?? "not chosen yet"), on the phone: \(adopted?.isDownloaded ?? false)")
         observeAudioSession()
+        // Recordings of meetings that were cut off (Spiel was killed while recording).
+        recordings.onFailure = { [weak self] note in self?.homeNote = note }
+        recordings.finishAll()
         // Speaker labels waiting from before (the app was killed or suspended mid-job):
         // set up the worker now, before any meeting writes audio into its folder, and
         // resume a few seconds after launch so the speech model gets the head start.
@@ -390,12 +394,10 @@ final class ListenModel: ObservableObject {
             recorder = nil
             if keepAudio {
                 // Named once at start and never renamed, so the transcript's `audio:`
-                // line keeps pointing at it even if the title is edited later.
-                let name = String(TranscriptStore.fileName(title: self.title, startedAt: started).dropLast(3)) + ".m4a"
-                let url = TranscriptStore.defaultFolder.appendingPathComponent(name)
+                // line keeps pointing at it even if the title is edited later. The file
+                // itself appears there after Stop (see RecordingFinisher).
                 do {
-                    recorder = try AudioRecorder(url: url)
-                    audioURL = url
+                    (recorder, audioURL) = try recordings.begin(title: self.title, startedAt: started)
                 } catch {
                     lastError = "Audio won't be kept: \(error.localizedDescription). The transcript still works."
                 }
@@ -404,7 +406,7 @@ final class ListenModel: ObservableObject {
             speakerJob = nil
             if Self.labelSpeakers {
                 let (job, url) = SpeakerLabelWorker.newJobAudio()
-                do { speakerTap = try AudioRecorder(url: url, pcm: true); speakerJob = job } catch {
+                do { speakerTap = try AudioRecorder(url: url, kind: .labels); speakerJob = job } catch {
                     DiagnosticLog.write("speaker labels off for this meeting: no temp audio (\(Self.logSafe(error)))")
                 }
                 prepareDiarizer()
@@ -412,7 +414,14 @@ final class ListenModel: ObservableObject {
             pausedTotal = 0
             consecutiveFailures = 0
             lastError = nil
-            guard openMic() else { startedAt = nil; homeNote = lastError; return }
+            guard openMic() else {
+                if let recorder { recordings.abandon(recorder) }
+                recorder = nil
+                audioURL = nil
+                startedAt = nil
+                homeNote = lastError
+                return
+            }
             phase = .recording
             DiagnosticLog.write("meeting started: model ready \(session != nil), input \(AudioCapture.currentInputKind), keep audio \(recorder != nil)")
             _ = capture.takeBufferStats(); _ = feed.takePassedSamples()
@@ -422,6 +431,15 @@ final class ListenModel: ObservableObject {
                 MainActor.assumeIsolated { self.save() }
             }
             save()
+            #if DEBUG
+            // `SPIEL_PAUSES=20:15,50:70`: pause 20 s in for 15 s, then 50 s in for 70 s.
+            for p in (ProcessInfo.processInfo.environment["SPIEL_PAUSES"] ?? "").split(separator: ",") {
+                let v = p.split(separator: ":").compactMap { Double($0) }
+                guard v.count == 2 else { continue }
+                DispatchQueue.main.asyncAfter(deadline: .now() + v[0]) { MainActor.assumeIsolated { self.pause() } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + v[0] + v[1]) { MainActor.assumeIsolated { self.resume() } }
+            }
+            #endif
         }
     }
 
@@ -452,8 +470,11 @@ final class ListenModel: ObservableObject {
         let rec = recorder
         recorder = nil
         Task {
-            await Task.detached { rec?.finish() }.value
-            if let e = rec?.error { lastError = "The recording stopped early: \(e)" }
+            if let rec {
+                await Task.detached { rec.finish() }.value
+                if let e = rec.error { lastError = "The recording stopped early: \(e)" }
+                recordings.end()
+            }
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             if let session, feed.isAttached {
                 await finishMeeting(session)
@@ -951,6 +972,7 @@ final class ListenModel: ObservableObject {
         observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 DiagnosticLog.write("app came back while \(self.phase)")
+                self.recordings.finishAll()
                 self.labels.kick()
             }
         })

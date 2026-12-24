@@ -122,6 +122,9 @@ public final class AudioCapture: @unchecked Sendable {
     static var feedFile: String? { ProcessInfo.processInfo.environment["SPIEL_FEED_FILE"] }
     /// Debug: a different feed for this capture only (Your Voice uses SPIEL_ENROLL_FEED_FILE).
     public var feedOverride: String?
+    /// Debug: `SPIEL_FEED_CONTINUE=1` picks the feed up where a pause stopped it instead
+    /// of starting it over, so every word is heard once.
+    private var feedAt = 0
 
     private func startFeed(_ path: String, handler: @escaping @Sendable ([Float]) -> Void) throws {
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
@@ -140,13 +143,15 @@ public final class AudioCapture: @unchecked Sendable {
         }
         let samples = Array(UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength)))
         isRunning = true
+        let from = ProcessInfo.processInfo.environment["SPIEL_FEED_CONTINUE"] == "1" ? feedAt : 0
         feeder = Task.detached { [weak self] in
             let chunk = 1600  // 100 ms
-            var i = 0
+            var i = from
             while i < samples.count, !Task.isCancelled {
                 self?.noteBuffer()
                 handler(Array(samples[i..<min(i + chunk, samples.count)]))
                 i += chunk
+                self?.feedAt = i
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             // Trailing silence so the last segment closes on its own.
