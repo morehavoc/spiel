@@ -1461,6 +1461,7 @@ enum SelfTest {
         speakerTests()
         labelQueueTests()
         await macFileLabelTests()
+        recordingTests()
 
         print("\n\(checks - failures)/\(checks) checks passed")
         if failures > 0 {

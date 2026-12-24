@@ -29,6 +29,7 @@ enum TextSize {
 struct Line: Identifiable, Equatable {
     let id: Int
     let stamp: String?
+    /// Where tapping the stamp plays from: in a saved transcript, its place in the recording.
     let seconds: TimeInterval?
     let text: String
     let isMarker: Bool
@@ -46,19 +47,21 @@ extension TranscriptDocument {
 }
 
 /// Parses a saved transcript body (`[MM:SS] text` paragraphs, blank-line separated).
-func lines(fromBody body: String) -> [Line] {
-    body.components(separatedBy: "\n\n").enumerated().compactMap { i, raw in
+/// `timeline` turns each stamp into its place in the recording, which has no pauses.
+func lines(fromBody body: String, timeline: RecordingTimeline?) -> [Line] {
+    var pauses = 0
+    return body.components(separatedBy: "\n\n").enumerated().compactMap { i, raw in
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
         if s.hasPrefix("["), let close = s.firstIndex(of: "]") {
             let inside = String(s[s.index(after: s.startIndex)..<close])
             let rest = s[s.index(after: close)...].trimmingCharacters(in: .whitespaces)
-            if inside.allSatisfy({ $0.isNumber || $0 == ":" }), !rest.isEmpty {
-                let parts = inside.split(separator: ":").compactMap { Double($0) }
-                let secs = parts.reduce(0) { $0 * 60 + $1 }
+            if let stamp = RecordingTimeline.stamp(of: s), !rest.isEmpty {
+                let secs = timeline?.position(stamp: stamp, pausesAbove: pauses) ?? stamp
                 let said = SpeakerLabels.split(rest)
                 return Line(id: i, stamp: inside, seconds: secs, text: said.text, isMarker: false, speaker: said.speaker)
             }
+            if RecordingTimeline.isPause(s) { pauses += 1 }
             return Line(id: i, stamp: nil, seconds: nil, text: s, isMarker: true)
         }
         let said = SpeakerLabels.split(s)
@@ -289,6 +292,7 @@ struct StampLabel: LabelStyle {
 struct HomeView: View {
     @EnvironmentObject var model: ListenModel
     @ObservedObject private var labels = SpeakerLabelWorker.shared
+    @ObservedObject private var recordings = RecordingFinisher.shared
     @State private var items: [SavedTranscript] = []
     @State private var query = ""
     @State private var showNew = false
@@ -358,6 +362,7 @@ struct HomeView: View {
             }
             .onChange(of: model.savedCount) { items = SavedTranscript.all() }
             .onChange(of: labels.finishedCount) { items = SavedTranscript.all() }
+            .onChange(of: recordings.finishedCount) { items = SavedTranscript.all() }
             #if DEBUG
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_NEW"] == "1" { showNew = true } }
             .onAppear { if ProcessInfo.processInfo.environment["SPIEL_SHOW_MODELS"] == "1" { showModels = true } }
@@ -474,7 +479,7 @@ struct HomeView: View {
     private func delete(_ item: SavedTranscript) {
         labels.cancel(transcript: item.url)
         try? FileManager.default.removeItem(at: item.url)
-        if let a = item.audio { try? FileManager.default.removeItem(at: a) }
+        if let a = item.audioName { RecordingFinisher.shared.discard(a) }
         items = SavedTranscript.all()
     }
 }
@@ -1068,6 +1073,9 @@ struct SavedTranscript: Identifiable, Hashable {
     let location: String?
     let duration: TimeInterval?
     let words: Int?
+    /// The recording's file name in the transcript, and the file if it is there: it
+    /// isn't for a moment after Stop, or if someone deleted it in the Files app.
+    let audioName: String?
     let audio: URL?
     var id: URL { url }
 
@@ -1084,7 +1092,7 @@ struct SavedTranscript: Identifiable, Hashable {
             return SavedTranscript(url: url, title: f["title"] ?? url.deletingPathExtension().lastPathComponent,
                                    date: started ?? modified, location: f["location"],
                                    duration: f["duration_s"].flatMap(Double.init), words: f["words"].flatMap(Int.init),
-                                   audio: audio)
+                                   audioName: f["audio"], audio: audio)
         }.sorted { $0.date > $1.date }
     }
 }
@@ -1139,18 +1147,21 @@ struct SavedTranscriptView: View {
     @State private var jumpTo: Int?
     @State private var toast: String?
     @State private var text = ""
+    @State private var timeline: RecordingTimeline?
+    @State private var audio: URL?
+    @ObservedObject private var recordings = RecordingFinisher.shared
     @StateObject private var player = Player()
     @AppStorage(TextSize.key) private var size = TextSize.standard
 
     var body: some View {
-        let all = lines(fromBody: text)
+        let all = lines(fromBody: text, timeline: timeline)
         VStack(spacing: 0) {
             if labels.isPending(item.url) {
                 HStack { LabellingTag(); Spacer() }.padding(.horizontal, 16).padding(.top, 8)
             }
             TranscriptList(lines: all, query: query, jumpTo: $jumpTo,
-                           onStamp: item.audio == nil ? nil : { player.play(at: $0) })
-            if let audio = item.audio { PlayerBar(player: player, url: audio) }
+                           onStamp: audio == nil ? nil : { player.play(at: $0) })
+            if let audio { PlayerBar(player: player, url: audio) }
         }
         .themed()
         .onChange(of: jumpTo) { if jumpTo != nil { query = "" } }
@@ -1161,24 +1172,30 @@ struct SavedTranscriptView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     ExportItems(plain: all.filter { !$0.isMarker }.map(\.text).joined(separator: "\n\n"),
-                                timed: text, file: item.url, audio: item.audio, toast: $toast)
+                                timed: text, file: item.url, audio: audio, toast: $toast)
                     TextSizeItems(size: $size)
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
         .overlay(alignment: .top) { Toast(text: $toast) }
-        .onAppear {
-            reload()
-            if let a = item.audio { player.load(a) }
-        }
+        .onAppear { reload() }
         // The labels landed while this transcript was open: show them in place.
         .onChange(of: labels.finishedCount) { reload() }
+        .onChange(of: recordings.finishedCount) { reload() }
         .onDisappear { player.stop() }
     }
 
     private func reload() {
         let raw = (try? String(contentsOf: item.url, encoding: .utf8)) ?? ""
-        text = TranscriptDocument.parseFrontmatter(raw)?.body ?? raw
+        let parsed = TranscriptDocument.parseFrontmatter(raw)
+        if audio == nil, let name = item.audioName {
+            let url = TranscriptStore.defaultFolder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) { player.load(url); audio = url }
+        }
+        text = parsed?.body ?? raw
+        timeline = parsed.map {
+            RecordingTimeline(fields: $0.fields, body: $0.body, recordingSeconds: player.duration > 0 ? player.duration : nil)
+        }
     }
 }
 
@@ -1203,6 +1220,9 @@ final class Player: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(true)
         if let t { p.currentTime = min(max(0, t), p.duration) }
         p.play(); playing = true
+        #if DEBUG
+        if let t { DiagnosticLog.write("playback asked for \(String(format: "%.2f", t)) s, player at \(String(format: "%.2f", p.currentTime)) s of \(String(format: "%.2f", p.duration)) s") }
+        #endif
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
             MainActor.assumeIsolated {
