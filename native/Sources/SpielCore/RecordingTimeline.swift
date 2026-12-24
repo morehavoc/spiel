@@ -81,7 +81,8 @@ public struct RecordingTimeline: Sendable, Equatable {
 
     /// Best guess at each pause when only the rounded markers were saved. All of them
     /// together are the meeting's length less the recording's, so one pause comes out
-    /// right to a few seconds; with several, what the rounding hid is shared out.
+    /// a few seconds long (that length includes finishing up after Stop) and playback
+    /// starts early; with several, what the rounding hid is shared out.
     static func estimate(_ ranges: [ClosedRange<TimeInterval>], total: TimeInterval?) -> [TimeInterval] {
         let least = ranges.reduce(0) { $0 + $1.lowerBound }
         let slack = ranges.reduce(0) { $0 + $1.upperBound - $1.lowerBound }

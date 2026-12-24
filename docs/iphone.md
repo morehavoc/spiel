@@ -99,8 +99,8 @@ tap one to read, copy or share it.
   timestamps** keeps them.
 - If you kept the audio, tap a timestamp to hear the recording from there. The recording
   leaves out the time you were paused, and Spiel allows for that. In a meeting saved by an
-  older version with several long pauses, playback between them can start up to half a
-  minute off.
+  older version, playback after a pause can start a few seconds early, or up to half a
+  minute off between two long pauses.
 - If Spiel is closed in the middle of a meeting, the transcript so far is saved, and so is the
   recording if you kept the audio: open Spiel again and it's there with the transcript.
 - To delete or share one, swipe left on it on the home screen and tap **Delete** or **Share**. Deleting
