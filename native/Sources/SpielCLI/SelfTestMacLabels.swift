@@ -59,6 +59,33 @@ extension SelfTest {
         mixed.applySpeakers([SpeakerTurn(start: 0, end: 3, speaker: "A"), SpeakerTurn(start: 3.1, end: 6, speaker: "B")])
         expect(labels(mixed), "Speaker 1,Speaker 2", "two voices in one segment become two paragraphs")
 
+        // The finished panel's lines.
+        func shown(_ d: TranscriptDocument) -> [PanelLine] { d.paragraphs.map(PanelLine.init) }
+        expect(shown(plain)[0].string, "[\(TranscriptDocument.formatOffset(plain.paragraphs[0].offset))] \(plain.paragraphs[0].text)",
+               "an unlabelled line is the time and the words, as before")
+        expect(shown(mine).map(\.string).joined(separator: "\n\n"), mine.body(), "a labelled line reads as it does in the saved file")
+        expect(shown(mine)[1].name, "Me: ", "with the name on its own, to style")
+        expectTrue(shown(plain)[1] != shown(mine)[1] && shown(plain)[1].string != shown(mine)[1].string && plain.paragraphs[1].text == mine.paragraphs[1].text,
+                   "a line whose only change is its speaker counts as changed")
+        var marked = TranscriptDocument()
+        marked.append(text: "Hello.", startOffset: 0, gapBefore: 0, endOffset: 1)
+        marked.notePause(seconds: 60, atOffset: 1)
+        expect(shown(marked)[1].string + "|\(shown(marked)[1].prefixLength)", "[paused 1 min]|0", "a marker has no time or name")
+
+        // The reading position survives labels re-cutting the paragraphs.
+        var uncut = TranscriptDocument()
+        uncut.append(text: "One two three four. Five six seven eight.", startOffset: 0, gapBefore: 0, endOffset: 6)
+        let old = shown(uncut), new = shown(mixed)
+        let six = old[0].prefixLength + 25  // "six" in the uncut line
+        let pos = PanelLine.position(in: old, line: 0, offset: six)
+        if let f = PanelLine.find(pos, in: new) {
+            let rest = String(decoding: Array(new[f.line].string.utf16.dropFirst(f.offset)), as: UTF16.self)
+            expect("\(f.line)|\(rest.trimmingCharacters(in: .whitespaces))", "1|six seven eight.", "the word at the top is found in its new paragraph")
+        } else { expectTrue(false, "the word at the top is found in its new paragraph") }
+        let start = PanelLine.find(PanelLine.position(in: old, line: 0, offset: 0), in: new)
+        expect("\(start?.line ?? -1)|\(start?.offset ?? -1)", "0|0", "the top stays the top")
+        expectTrue(PanelLine.find(5, in: []) == nil, "an empty transcript has no position")
+
         // The hint.
         let s1 = Date(timeIntervalSince1970: 1), s2 = Date(timeIntervalSince1970: 2)
         expect(LabellingHint.text, "Labelling speakers…", "the same words as the iPhone")

@@ -83,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// state's Copy/Open and would otherwise swallow the next dictation's events.
     private var eventsGoToListen = false
     private var listenTitle = ""
+    private var nextListenTitle = ""
     private var pausedAt: Date?
     private var pausedTotal: TimeInterval = 0
     private var autosave: Timer?
@@ -571,6 +572,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .listen:
             let doc = TranscriptDocument()
             eventsGoToListen = true
+            listenPanel.commitTitle()
+            listenTitle = nextListenTitle
             listenDoc = doc
             listenSourceFile = nil
             listenFileSeconds = nil
@@ -586,11 +589,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             listenPanel.begin(title: listenTitle, document: doc)
             labellingHint.show(session: listenStartedAt)
             listenPanel.onTitleChanged = { [weak self] title in
-                Task { @MainActor in
-                    guard let self else { return }
-                    self.listenTitle = title
-                    if self.listenDoc != nil { self.saveListen() }  // rename follows the title
-                }
+                guard let self, title != self.listenTitle else { return }
+                self.listenTitle = title
+                if self.listenDoc != nil { self.saveListen() }  // rename follows the title
             }
             listenPanel.onPause = { [weak self] in Task { @MainActor in self?.pauseListening() } }
             listenPanel.onResume = { [weak self] in Task { @MainActor in self?.resumeListening() } }
@@ -767,6 +768,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard phase == .idle, engineReady, let session else { return }
         let glossary = Glossary.load()
         DiagnosticLog.write("file transcription start: \(url.pathExtension), vocabulary = \(glossary.count) aliases")
+        listenPanel.commitTitle()
         phase = .transcribingFile
         eventsGoToListen = true
         let started = Date()
@@ -786,11 +788,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openListenTap()
         let tap = listenTap
         listenPanel.onTitleChanged = { [weak self] title in
-            Task { @MainActor in
-                guard let self else { return }
-                self.listenTitle = title
-                if self.listenURL != nil { self.saveListen() }
-            }
+            guard let self, title != self.listenTitle else { return }
+            self.listenTitle = title
+            if self.listenURL != nil { self.saveListen() }
         }
         listenPanel.onStop = { [weak self] in Task { @MainActor in self?.fileTask?.cancel() } }
         listenPanel.onCopy = { [weak self] in Task { @MainActor in self?.copyListen() } }
@@ -913,9 +913,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // No captureFrontmostApp() and no Secure Input latch: Listen never pastes
         // and has no target field (design §5.6). The frontmost window title is
         // read for the default session title only.
-        listenTitle = WindowTitle.frontmost() ?? ""
+        // Not `listenTitle` yet: until capture begins that is still the last transcript's,
+        // and labels landing in between would save it under the new name.
+        listenPanel.commitTitle()
+        nextListenTitle = WindowTitle.frontmost() ?? ""
         capture.preferredDeviceUID = settings.microphone?.uid
-        DiagnosticLog.write("listen start: title = \"\(listenTitle)\", input device = \(inputDeviceLabel()), vocabulary = \(glossary.count) aliases")
+        DiagnosticLog.write("listen start: title = \"\(nextListenTitle)\", input device = \(inputDeviceLabel()), vocabulary = \(glossary.count) aliases")
         phase = .starting(.listen)
         openListenTap()
         updateStatusItem()

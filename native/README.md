@@ -233,6 +233,7 @@ native/
 │   │   ├── FileTranscription.swift    # file reader (AVAssetReader), file → session, text/md/srt/vtt/json
 │   │   ├── ToolArguments.swift        # `spiel` argument parsing + exit codes
 │   │   ├── ModelSetup.swift           # model download progress, models on disk, setup checklist
+│   │   ├── PanelLine.swift            # a Listen panel line: time, speaker, words; reading position
 │   │   ├── LabellingHint.swift        # when the Listen panel says "Labelling speakers…"
 │   │   ├── ListenTranscripts.swift    # `spiel transcripts` listing
 │   │   ├── CommandLineInstaller.swift # ~/.local/bin/spiel symlink
@@ -268,7 +269,7 @@ updates): see [RELEASING.md](RELEASING.md). A source build has no license gate.
 
 ```
 swift build -c release
-.build/release/spiel-cli selftest     # 688/688 expected
+.build/release/spiel-cli selftest     # 696/696 expected
 ./scripts/bundle.sh release           # → build/Spiel.app (+ Contents/Helpers/spiel)
 ```
 
