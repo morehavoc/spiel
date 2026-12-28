@@ -37,6 +37,10 @@ final class SettingsModel: ObservableObject {
     @Published var listenStopShortcut = ""
     @Published var shortcutNames: [String] = []
 
+    @Published var updateBand: UpdateBand = .stable
+    /// Said when this copy is ahead of Stable and waits for it.
+    @Published var updateNotice: String?
+
     @Published var vocabText = ""
     @Published var vocabSaved = ""
     @Published var vocabStatus = ""
@@ -53,6 +57,7 @@ final class SettingsModel: ObservableObject {
     var setHistoryEnabled: (Bool) -> Void = { _ in }
     var setListenStopShortcut: (String?) -> Void = { _ in }
     var clearHistory: () -> Void = {}
+    var setUpdateBand: (UpdateBand) -> Void = { _ in }
     var refresh: () -> Void = {}
 
     func combo(_ id: HotkeyManager.Id) -> HotkeyManager.Combo {
@@ -231,6 +236,17 @@ private struct GeneralSettings: View {
                     set: { model.historyEnabled = $0; model.setHistoryEnabled($0) }
                 ))
                 Button("Clear History") { model.clearHistory() }
+            }
+            Section("Updates") {
+                Picker("Update to", selection: Binding(
+                    get: { model.updateBand },
+                    set: { model.updateBand = $0; model.setUpdateBand($0) }
+                )) {
+                    ForEach(UpdateBand.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(UpdateBand.explanation).font(.callout).foregroundStyle(.secondary)
+                if let notice = model.updateNotice { Text(notice).font(.callout) }
             }
             Section("General") {
                 Toggle("Open at Login", isOn: Binding(get: { model.openAtLogin }, set: { _ in model.toggleOpenAtLogin() }))

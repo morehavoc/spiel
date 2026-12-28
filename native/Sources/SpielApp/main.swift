@@ -149,10 +149,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let licenseModel = LicenseModel()
     private var licenseWindow: NSWindow?
     private var licenseTimer: Timer?
-    /// Sparkle, standard UI. Feed and public key come from Info.plist (bundle.sh).
-    /// SUEnableAutomaticChecks is deliberately absent, so Sparkle asks once, on the
-    /// second launch, whether to check automatically.
-    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    /// Sparkle, on the band chosen in Settings → Updates.
+    private lazy var updates = Updates(settings: settings)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         DiagnosticLog.write("launch — Spiel \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "?") pid \(ProcessInfo.processInfo.processIdentifier)")
@@ -1514,7 +1512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let licensed = license.map { LicensePolicy.status($0, now: Date()) == .licensed } ?? false
             _ = add(licensed ? "License…" : "Enter License Key…", #selector(showLicenseFromMenu))
         }
-        _ = add("Check for Updates…", #selector(SPUStandardUpdaterController.checkForUpdates(_:)), target: updater)
+        _ = add("Check for Updates…", #selector(SPUStandardUpdaterController.checkForUpdates(_:)), target: updates.controller)
 
         let help = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         let helpMenu = NSMenu(title: "Help")
@@ -1524,7 +1522,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             helpMenu.addItem(item)
             return item
         }
-        _ = addHelp("About Spiel", #selector(showAbout))
+        _ = addHelp("About Spiel\(settings.updateBand.suffix)", #selector(showAbout))
         _ = addHelp("Spiel Help", #selector(openHelpSite))
         _ = addHelp("Email Support…", #selector(emailSupport))
         _ = addHelp("Setup…", #selector(showSetupFromMenu))
@@ -1549,7 +1547,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout() {
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.orderFrontStandardAboutPanel(nil)
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? SpielVersion.short
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: version + settings.updateBand.suffix])
     }
 
     private static func secureInputTitle(_ holder: String) -> String {
@@ -1875,6 +1874,12 @@ extension AppDelegate: NSWindowDelegate {
             let run = { (r: NSApplication.ModalResponse) in if r == .alertFirstButtonReturn { self.clearHistory() } }
             if let w = self.settingsWindow { alert.beginSheetModal(for: w, completionHandler: run) } else { run(alert.runModal()) }
         }
+        m.setUpdateBand = { [weak self] band in self?.updates.setBand(band) }
+        updates.changed = { [weak self] in
+            guard let self else { return }
+            self.settingsModel.updateBand = self.updates.band
+            self.settingsModel.updateNotice = self.updates.notice
+        }
         m.refresh = { [weak self] in self?.refreshSettingsModel() }
         refreshSettingsModel()
     }
@@ -1934,6 +1939,8 @@ extension AppDelegate: NSWindowDelegate {
         m.diagnosticLogging = DiagnosticLog.isEnabled
         m.historyEnabled = settings.historyEnabled
         m.listenStopShortcut = settings.listenStopShortcut ?? ""
+        m.updateBand = updates.band
+        m.updateNotice = updates.notice
         DispatchQueue.global(qos: .userInitiated).async {
             let names = ListenShortcut.list()
             DispatchQueue.main.async { m.shortcutNames = names }
@@ -2098,6 +2105,7 @@ extension AppDelegate: NSWindowDelegate {
             : "built-in only (\(Glossary().count) aliases)"
         return [
             ("App version", "\(info?["CFBundleShortVersionString"] ?? "?") (build \(info?["CFBundleVersion"] ?? "?"))"),
+            ("Update band", settings.updateBand.label),
             ("macOS", ProcessInfo.processInfo.operatingSystemVersionString),
             ("Chip", DiagnosticsBundle.chip()),
             ("Memory", ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory)),

@@ -1,0 +1,35 @@
+# Moves a version Christopher has tested on Dev to Stable: every copy that is not on Dev updates to it,
+# and the website and Gumroad download becomes it. Nothing is built or signed; the release's own files
+# stay as they are. Actions → Promote to Stable → Run workflow, or
+#   gh workflow run promote.yml -R morehavoc/spiel --ref main -f version=2.13.0
+name: Promote to Stable
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to promote, tested on Dev (for example 2.13.0)
+        required: true
+        type: string
+
+concurrency:
+  group: promote-spiel
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: native/scripts/bands.sh promote "$VERSION"
