@@ -70,6 +70,7 @@ ok "$(stable)" 24 "…and Stable is what it was"
 ok "$(gh release view v2.13.1 --json isPrerelease --jq .isPrerelease)" true "…and it is a pre-release"
 ok "$(bands check-dev v2.13.1)" ok "a pre-release may get its files"
 build 2.13.1 26; bands dev-feed v2.13.1 > /dev/null
+ok "$(bands check-dev v2.13.1)$(says 'already has its build')" refusedyes "a build job run again can't replace the files of a finished release"
 ok "$(stable)/$(dev)" 24/26 "Dev moves on, Stable stays"
 ok "$(bands dev-feed v2.13.0)/$(dev)" ok/26 "repeating an older release's last step leaves Dev on the newer one"
 

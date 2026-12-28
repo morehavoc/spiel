@@ -4,7 +4,7 @@
 #   scripts/bands.sh guard <tag>         before a build: the release is on Dev only, has no build yet,
 #                                        and is newer than what both bands offer. A release that was
 #                                        published without "pre-release" is put back to Dev.
-#   scripts/bands.sh check-dev <tag>     just before an upload: still Dev only
+#   scripts/bands.sh check-dev <tag>     just before an upload: still Dev only, still no build
 #   scripts/bands.sh dev-feed <tag>      point the Dev feed at this release
 #   scripts/bands.sh promote <version>   move this version, as built, to Stable
 #
@@ -63,6 +63,7 @@ served() {
 check_dev() {
   [ "$(field "$1" isDraft)" = false ] || die "$1 is a draft"
   [ "$(field "$1" isPrerelease)" = true ] || die "$1 is not a pre-release: uploading would put it on Stable. Set it back to pre-release and run this again."
+  ! has_asset "$1" appcast.xml || die "$1 already has its build; another one would not match the signature copies are offered. Bump Version.swift."
 }
 
 guard() {
