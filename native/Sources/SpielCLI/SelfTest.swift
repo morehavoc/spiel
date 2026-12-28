@@ -1238,8 +1238,8 @@ enum SelfTest {
             let out = ins.insert("hello from selftest", accessibilityTrusted: false)
             expect(out.success ? "success" : "failed", "failed",
                    "without Accessibility the insert reports FAILURE, never 'inserted via paste'")
-            expect((out.detail ?? "").contains("Accessibility") ? "ok" : (out.detail ?? "nil"), "ok",
-                   "the failure names Accessibility as the reason")
+            expect((out.detail ?? "").contains(PrivacyPane.typing()) ? "ok" : (out.detail ?? "nil"), "ok",
+                   "the failure names the permission as System Settings does")
             expect((out.detail ?? "").contains("older build") ? "ok" : (out.detail ?? "nil"), "ok",
                    "the failure explains the stale-grant case")
             expect(NSPasteboard.general.string(forType: .string) ?? "", "hello from selftest",
@@ -1463,6 +1463,7 @@ enum SelfTest {
         await macFileLabelTests()
         await voiceSetupTests()
         updateBandTests()
+        await firstInstallTests()
         recordingTests()
 
         print("\n\(checks - failures)/\(checks) checks passed")

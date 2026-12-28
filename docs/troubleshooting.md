@@ -8,8 +8,8 @@ nav_order: 7
 ### The menu bar icon is a warning triangle
 
 Spiel is still loading the speech model, or something needs attention. Click the icon and
-the menu says what's wrong, for example **Loading speech model…** or a shortcut that isn't
-working.
+the menu says what's wrong, for example **Loading speech model…**, **Allow Microphone…** or a
+shortcut that isn't working.
 
 ### The shortcut does nothing
 
@@ -20,8 +20,8 @@ pressing **Fn-F5**.
 
 ### Text doesn't appear in the app I'm typing in
 
-Open System Settings → Privacy & Security → Accessibility and check that Spiel is on. If it
-is on and text still doesn't appear (this often happens after an update), remove Spiel with
+Open System Settings → Privacy & Security → Device Control and Data Access (the name
+[depends on your macOS version](privacy.md#mac)) and check that Spiel is on. If it is on and text still doesn't appear (this often happens after an update), remove Spiel with
 the **−** button, then add it again with **+**.
 
 To get the text back, **Copy Last Dictation** in the menu has your most recent dictation

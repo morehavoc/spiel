@@ -13,7 +13,8 @@ Updates come from Spiel's GitHub releases and are signed. Your settings, History
 Vocabulary, license and transcripts carry over.
 
 If text stops appearing in other apps after an update, open System Settings → Privacy &
-Security → Accessibility, remove Spiel with the **−** button, then add it again with **+**.
+Security → Device Control and Data Access (the name
+[depends on your macOS version](privacy.md#mac)), remove Spiel with the **−** button, then add it again with **+**.
 
 A build you compiled yourself checks for the official updates too. Installing one replaces
 your build with the official one, which has the 14-day trial and needs a

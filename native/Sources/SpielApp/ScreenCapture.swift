@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import ImageIO
 import ScreenCaptureKit
+import SpielCore
 import UniformTypeIdentifiers
 
 /// Listen screenshots (2.7): the display under the mouse pointer, full screen,
@@ -16,7 +17,7 @@ enum ScreenCapture {
         case encode
         var description: String {
             switch self {
-            case .noPermission: return "Screen Recording is off for Spiel."
+            case .noPermission: return "Turn Spiel on in Privacy & Security → \(PrivacyPane.screenRecording)."
             case .noDisplay: return "No display found under the pointer."
             case .capture(let why): return "Capture failed: \(why)"
             case .encode: return "Could not encode the image."
@@ -27,7 +28,7 @@ enum ScreenCapture {
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     /// Shows the system prompt the first time; afterwards macOS only lists Spiel
-    /// in Privacy & Security → Screen Recording. Returns the current state.
+    /// in Privacy & Security → Screen & System Audio Recording. Returns the current state.
     @discardableResult
     static func requestPermission() -> Bool { CGRequestScreenCaptureAccess() }
 

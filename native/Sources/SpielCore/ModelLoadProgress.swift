@@ -34,6 +34,16 @@ public struct ModelLoadProgress: Sendable, Equatable {
         }
     }
 
+    /// The line under the setup window's bar. The size on disk is counted once a second,
+    /// so it is left out until there is one: "Zero KB · 2%" reads as a stuck download.
+    public static func line(bytes: Int64, fraction: Double?, files: String?) -> String {
+        [
+            bytes >= 1_000_000 ? "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) downloaded" : nil,
+            fraction.map { "\(Int(($0 * 100).rounded(.down)))%" },
+            files,
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
     static func from(_ p: DownloadProgress) -> ModelLoadProgress {
         switch p.phase {
         case .listing: return ModelLoadProgress(phase: .listing, rawFraction: p.fractionCompleted)

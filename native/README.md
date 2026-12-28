@@ -22,7 +22,7 @@ have opinions.)
 
 ## First-run setup and the `spiel` command (2.5.0)
 
-**Setup window.** A fresh install opens *Set up Spiel*: Microphone, Accessibility (so
+**Setup window.** A fresh install opens *Set up Spiel*: Microphone, Accessibility (named as this macOS does, `PrivacyPane`; so
 Spiel can type into other apps; the step ticks itself within a second of the switch
 going on), Notifications, the speech model (name, size, a real download bar from
 FluidAudio's own byte count, then "Loading onto the Neural Engine"; on failure the
@@ -31,6 +31,11 @@ launch-time permission prompts rather than adding to them; close it early and
 whatever is still unanswered is asked then, before any dictation. An upgrade that
 already has mic + Accessibility + an answered notification prompt + the model on disk
 never sees it. Reopen any time: Help → **Setup…**.
+While it is open Spiel has a Dock icon, which brings the window back from under System Settings.
+
+**Messages.** `Notifier.post` shows a macOS notification, or, when notifications or their
+banners are off, Spiel's own window (`NoticePanel`): never both. Give each message the button
+that leads to the fix, and `solved`, which takes the window away by itself.
 
 **`spiel` command.** Help → **Install Command Line Tool…** links
 `~/.local/bin/spiel` to `Spiel.app/Contents/Helpers/spiel` (no sudo; `/usr/local/bin`
@@ -93,8 +98,8 @@ screenshots." and does nothing else.
   `[12:34] Screenshot`. A sentence that started before the shot but was transcribed
   after it still lands above it; a shot taken while paused is stamped with the pause
   counted, below the `[paused …]` line. Copy (plain text) leaves screenshots out.
-- Needs Screen Recording (System Settings → Privacy & Security → Screen Recording).
-  The first shot asks for it; Setup has an optional Screen Recording step. macOS may
+- Needs Screen Recording (System Settings → Privacy & Security → Screen & System Audio Recording).
+  The first shot asks for it; Setup has an optional step for it. macOS may
   want Spiel reopened after the switch goes on. Without it the shot fails with a
   notification and a menu line — it is never dropped silently.
 - Rebind in Settings → General → Shortcuts → Screenshot, same rules as the other two.
@@ -257,7 +262,7 @@ native/
 │       ├── HistoryWindow.swift        # SwiftUI History list
 │       ├── SetupWindow.swift          # first-run setup window
 │       ├── ScreenCapture.swift        # ScreenCaptureKit: display under the pointer → PNG
-│       └── Notifier.swift             # user-facing notifications
+│       └── Notifier.swift             # user-facing messages: notification or NoticePanel
 └── scripts/bundle.sh       # → build/Spiel.app
 ```
 

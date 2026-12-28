@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var levelMeter = LevelMeter()
     /// Running transcript for the panel preview; reset on every start.
     private var previewText = ""
-    private var accessibilityPoll: Timer?
+    private var permissionPoll: Timer?
 
     // MARK: Listen state
     /// Set while the transcript comes from an audio file instead of the mic.
@@ -92,6 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// wedged engine and gets a notification (see `handleListen`).
     private var consecutiveFailures = 0
     private var listenSaveErrorNotified = false
+    private var transcriptUnsaved = false
+    private static let saveFailure = "transcript autosave failed"
     /// Listen counterpart of `lastOutcome`, one line in the menu.
     private var lastSession: String?
     /// The screenshot folder beside the transcript (2.7), nil until the first
@@ -153,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var updates = Updates(settings: settings)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Notifier.setUp()
         DiagnosticLog.write("launch — Spiel \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "?") pid \(ProcessInfo.processInfo.processIdentifier)")
         // Two copies of Spiel (an older build left running while a new one is
         // opened — seven builds shipped on 2026-09-02 alone) fight over one global
@@ -166,7 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let msg = "another copy of Spiel is running (pid \(pids)). Quit one of them."
                 DiagnosticLog.write("WARNING: \(msg)")
                 lastError = msg
-                Notifier.post(title: "Two copies of Spiel are running", body: msg)
+                Notifier.post(title: "Two copies of Spiel are running", body: "Quit one of them.", solved: {
+                    NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count < 2
+                })
             }
         }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -209,7 +214,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if case .failed(let desc, let reason) = status, !self.quietHotkeyFailures {
                     Notifier.post(
                         title: "\(desc) isn't working",
-                        body: "\(reason). Change the shortcut in Settings."
+                        body: "\(reason). Change the shortcut in Settings.",
+                        action: self.settingsAction,
+                        solved: { [weak self] in self?.hotkeyIsHealthy(id) ?? true }
                     )
                 }
                 self.updateStatusItem()
@@ -261,23 +268,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !TextInserter.hasAccessibilityPermission() {
             DiagnosticLog.write("accessibility NOT effective at launch — prompting. If System Settings already shows Spiel ON, that grant belongs to a differently-signed build: remove it and re-add. Signature: \(Self.signatureSummary())")
             TextInserter.requestAccessibilityPermission()
-            startAccessibilityPoll()
         }
+        startPermissionPoll()
     }
 
-    /// Accessibility grants do not notify the app; the first build needed a restart
-    /// before the warning triangle went away. Poll cheaply until it is granted.
-    private func startAccessibilityPoll() {
-        accessibilityPoll?.invalidate()
-        accessibilityPoll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+    /// Permission changes do not notify the app; the first build needed a restart
+    /// before the warning triangle went away. Poll cheaply until nothing is missing.
+    private func startPermissionPoll() {
+        permissionPoll?.invalidate()
+        var missing = [!TextInserter.hasAccessibilityPermission(), Self.microphoneRefused]
+        permissionPoll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             // Timer fires on the main run loop; the delegate is @MainActor.
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if TextInserter.hasAccessibilityPermission() {
-                    self.accessibilityPoll?.invalidate()
-                    self.accessibilityPoll = nil
-                    DiagnosticLog.write("accessibility granted")
+                let now = [!TextInserter.hasAccessibilityPermission(), Self.microphoneRefused]
+                if now != missing {
+                    missing = now
+                    DiagnosticLog.write("permissions changed: typing \(now[0] ? "missing" : "granted"), microphone \(now[1] ? "refused" : "not refused")")
                     self.updateStatusItem()
+                }
+                if !now.contains(true) {
+                    self.permissionPoll?.invalidate()
+                    self.permissionPoll = nil
                 }
             }
         }
@@ -407,7 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if consecutiveFailures == 3 {
                 let msg = "Speech recognition failed 3 times in a row. Stop and restart Listen. The transcript so far is saved."
                 DiagnosticLog.write("LISTEN: \(msg)")
-                Notifier.post(title: "Listen is missing speech", body: msg)
+                Notifier.post(title: "Listen is missing speech", body: msg, solved: { [weak self] in self?.isListening != true })
             }
             saveListen()
         }
@@ -425,9 +437,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let mins = listenStartedAt.map { Int(Date().timeIntervalSince($0) / 60) } ?? 0
             let msg = "Stop Listen to dictate. It has been running \(mins) min."
             DiagnosticLog.write("dictation refused: \(msg)")
-            Notifier.post(title: "Listen is on", body: msg)
+            Notifier.post(title: "Listen is on", body: msg, solved: { [weak self] in self?.isListening != true })
         case .transcribingFile:
-            Notifier.post(title: "Spiel is transcribing a file", body: "Dictation works again when it finishes, or cancel it in the panel.")
+            Notifier.post(title: "Spiel is transcribing a file", body: "Dictation works again when it finishes, or cancel it in the panel.",
+                          solved: { [weak self] in self?.phase != .transcribingFile })
         case .starting, .finishing:
             DiagnosticLog.write("hotkey ignored: \(phase)")
         }
@@ -439,9 +452,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .recording(.listen), .paused: stopListening()
         case .recording(.dictation):
             DiagnosticLog.write("listen refused: dictation in progress")
-            Notifier.post(title: "Spiel is dictating", body: "Finish dictating before starting Listen.")
+            Notifier.post(title: "Spiel is dictating", body: "Finish dictating before starting Listen.",
+                          solved: { [weak self] in self?.isDictating != true })
         case .transcribingFile:
-            Notifier.post(title: "Spiel is transcribing a file", body: "Listen works again when it finishes, or cancel it in the panel.")
+            Notifier.post(title: "Spiel is transcribing a file", body: "Listen works again when it finishes, or cancel it in the panel.",
+                          solved: { [weak self] in self?.phase != .transcribingFile })
         case .starting, .finishing:
             DiagnosticLog.write("listen hotkey ignored: \(phase)")
         }
@@ -452,7 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard engineReady, let session else {
             let why = lastError ?? "The speech model is still loading."
             DiagnosticLog.write("start refused: \(why)")
-            Notifier.post(title: "Spiel is not ready", body: why)
+            postNotReady(why)
             return
         }
         switch AudioCapture.microphoneAuthorization() {
@@ -539,7 +554,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         } catch {
             DiagnosticLog.write("microphone failed to start: \(error)")
-            Notifier.post(title: "Spiel could not open the microphone", body: "\(error)")
+            Notifier.post(title: "Spiel could not open the microphone", body: "\(error)", action: settingsAction,
+                          solved: { [weak self] in self?.isRecording == true })
             if mode == .listen { lastSession = "microphone failed to start: \(error)" }
             else { lastOutcome = "microphone failed to start: \(error)" }
             return false
@@ -632,7 +648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.listenPanel.setDocument(doc)
                     self.saveListen()
                     Notifier.post(title: "Spiel Listen stopped",
-                                  body: "The microphone changed and couldn't restart. The transcript so far is saved.")
+                                  body: "The microphone changed and couldn't restart. The transcript so far is saved.",
+                                  solved: { [weak self] in self?.isListening == true })
                     self.stopListening()
                 } else {
                     doc.noteCaptureRestart(device: outcome, atOffset: at)
@@ -647,12 +664,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func micDenied() {
-        let msg = "Turn Spiel on in Privacy & Security → Microphone."
+        let msg = AudioCapture.microphoneAuthorization() == .restricted
+            ? "Blocked by a profile on this Mac."
+            : "Turn Spiel on in Privacy & Security → \(PrivacyPane.microphone)."
         DiagnosticLog.write("start refused: microphone denied")
         phase = .idle
         lastOutcome = msg
-        Notifier.post(title: "Spiel can't use the microphone", body: msg)
+        Notifier.post(title: "Spiel can't use the microphone", body: msg,
+                      action: .init(title: "Open Microphone Settings") { SetupModel.openPrivacyPane("Privacy_Microphone") },
+                      solved: { !Self.microphoneRefused })
         updateStatusItem()
+        startPermissionPoll()
+    }
+
+    private static var microphoneRefused: Bool {
+        [.denied, .restricted].contains(AudioCapture.microphoneAuthorization())
+    }
+
+    private var settingsAction: Notifier.Action { .init(title: "Open Settings") { [weak self] in self?.showSettings() } }
+
+    private func hotkeyIsHealthy(_ id: HotkeyManager.Id) -> Bool {
+        switch id {
+        case .dictation: return hotkeyStatus.isHealthy
+        case .listen: return listenHotkeyStatus.isHealthy
+        case .screenshot: return screenshotHotkeyStatus.isHealthy
+        }
+    }
+
+    /// The setup window shows the model's progress, or its error and Retry.
+    private func postNotReady(_ why: String) {
+        Notifier.post(title: "Spiel is not ready", body: why, action: .init(title: "Open Setup") { [weak self] in self?.showSetup() },
+                      solved: { [weak self] in self?.engineReady != false })
     }
 
     /// If the engine never returns, `phase` would stay `finishing` forever: every
@@ -736,7 +778,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.session = nil
                 self.engineReady = false
                 self.updateStatusItem()
-                Notifier.post(title: "Spiel got stuck", body: msg)
+                Notifier.post(title: "Spiel got stuck", body: msg, solved: { [weak self] in self?.isRecording == true })
                 Task { await self.warmUp() }
             }
         }
@@ -749,7 +791,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func chooseFileToTranscribe() {
         guard licenseAllowsStart() else { return }
         guard phase == .idle, engineReady, session != nil else {
-            Notifier.post(title: "Spiel is busy", body: engineReady ? "Finish what it is doing, then try again." : (lastError ?? "The speech model is still loading."))
+            if engineReady {
+                Notifier.post(title: "Spiel is busy", body: "Finish what it is doing, then try again.",
+                              solved: { [weak self] in self?.phase == .idle })
+            } else { postNotReady(lastError ?? "The speech model is still loading.") }
             return
         }
         let open = NSOpenPanel()
@@ -876,7 +921,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             listenPanel.setDone(summary: "Stopped early: \(error)", document: doc)
         } else {
             listenPanel.hide()
-            Notifier.post(title: "Spiel could not read that file", body: "\(error)")
+            Notifier.post(title: "Spiel couldn't read \(listenSourceFile ?? "that file")", body: AudioFileReader.problem(error),
+                          action: .init(title: "Choose Another File") { [weak self] in self?.chooseFileToTranscribe() },
+                          solved: { [weak self] in self?.phase == .transcribingFile })
         }
         endFile()
         labelSpeakers()  // what it did get is saved, so label that; with nothing, only cleans up
@@ -889,7 +936,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard engineReady, let session else {
             let why = lastError ?? "The speech model is still loading."
             DiagnosticLog.write("listen refused: \(why)")
-            Notifier.post(title: "Spiel is not ready", body: why)
+            postNotReady(why)
             return
         }
         switch AudioCapture.microphoneAuthorization() {
@@ -1016,6 +1063,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             try TranscriptStore.save(text, to: url, replacing: listenURL)
             listenURL = url
+            transcriptUnsaved = false
+            if lastError?.hasPrefix(Self.saveFailure) == true { lastError = nil }
             if let run = labelRuns.first(where: { $0.started == started }) {
                 run.url = url
                 run.front = listenFrontmatter(endedAt: listenEndedAt ?? Date())
@@ -1026,12 +1075,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let before = screenshotsBefore, let old = listenURL, before != listenScreenshots {
                 listenScreenshots = ScreenshotStore.follow(listenScreenshots ?? before, to: old).name
             }
-            lastError = "transcript autosave failed: \(error)"
+            lastError = "\(Self.saveFailure): \(error)"
+            transcriptUnsaved = true
             DiagnosticLog.write("LISTEN: autosave FAILED: \(error)")
             if !listenSaveErrorNotified {
                 listenSaveErrorNotified = true
                 Notifier.post(title: "Spiel cannot save the transcript",
-                              body: "\(error). Listen keeps going; Copy from the panel when you stop.")
+                              body: "\(error). Listen keeps going; Copy from the panel when you stop.",
+                              action: .init(title: "Open Transcripts Folder") { [weak self] in self?.openTranscriptsFolder() },
+                              solved: { [weak self] in self?.transcriptUnsaved != true })
             }
         }
     }
@@ -1202,7 +1254,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let why = r.timedOut ? "it was still running after 10 minutes and was stopped"
                     : (r.stderr.isEmpty ? "exit \(r.status)" : r.stderr)
                 DiagnosticLog.write("listen stop shortcut \"\(name)\" FAILED: \(why)")
-                Notifier.post(title: "Shortcut \"\(name)\" failed", body: why)
+                Notifier.post(title: "Shortcut \"\(name)\" failed", body: why,
+                              action: .init(title: "Open Settings") { (NSApp.delegate as? AppDelegate)?.showSettings() })
             }
         }
     }
@@ -1226,9 +1279,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startSystemAudio(_ sys: SystemAudioCapture) {
         guard !SystemAudioCapture.needsScreenRecording || ScreenCapture.hasPermission else {
             ScreenCapture.requestPermission()
-            systemAudioProblem = "System audio needs Screen Recording for Spiel (Privacy & Security). Listening to the mic only."
+            systemAudioProblem = "System audio needs Spiel on in Privacy & Security → \(PrivacyPane.screenRecording). Listening to the mic only."
             DiagnosticLog.write("system audio: no Screen Recording permission — mic only")
-            Notifier.post(title: "Listen: mic only", body: systemAudioProblem!)
+            Notifier.post(title: "Listen: mic only", body: systemAudioProblem!, action: Self.screenRecordingAction,
+                          solved: { [weak self] in self?.isListening != true || ScreenCapture.hasPermission })
             updateStatusItem()
             return
         }
@@ -1246,7 +1300,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 self.systemAudioProblem = "System audio could not start: \(error). Listening to the mic only."
                 DiagnosticLog.write("system audio: start FAILED: \(error)")
-                Notifier.post(title: "Listen: mic only", body: "\(error)")
+                Notifier.post(title: "Listen: mic only", body: "\(error)", action: Self.screenRecordingAction,
+                              solved: { [weak self] in self?.isListening != true || self?.systemAudioProblem == nil })
             }
             self.updateStatusItem()
         }
@@ -1264,7 +1319,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func takeScreenshot() {
         guard isListening, let session else {
             DiagnosticLog.write("screenshot ignored: Listen is not running (\(phase))")
-            Notifier.post(title: "Screenshot", body: "Start Listen to add screenshots.")
+            Notifier.post(title: "Screenshot", body: "Start Listen to add screenshots.",
+                          solved: { [weak self] in self?.isListening == true })
             return
         }
         guard !screenshotInFlight else { return }
@@ -1316,9 +1372,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sentence = why.prefix(1).uppercased() + why.dropFirst()
         screenshotProblem = sentence
         DiagnosticLog.write("LISTEN: screenshot FAILED: \(sentence)")
-        Notifier.post(title: "Screenshot failed", body: sentence)
+        let needsPermission = !ScreenCapture.hasPermission
+        Notifier.post(title: "Screenshot failed", body: sentence, action: needsPermission ? Self.screenRecordingAction : nil,
+                      solved: { [weak self] in self?.screenshotProblem == nil || (needsPermission && ScreenCapture.hasPermission) })
         updateStatusItem()
     }
+
+    /// The same pane holds System Audio Recording.
+    private static let screenRecordingAction = Notifier.Action(title: "Open Privacy Settings") { SetupModel.openPrivacyPane("Privacy_ScreenCapture") }
 
     private func openListen() {
         saveListen()
@@ -1363,7 +1424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let why = report.diagnosis
             lastOutcome = "nothing inserted — \(why)"
             DiagnosticLog.write("finish: no text — \(why)")
-            Notifier.post(title: "Nothing to insert", body: report.userMessage)
+            Notifier.post(title: "Nothing to insert", body: report.userMessage, solved: { [weak self] in self?.isRecording == true })
             updateStatusItem()
             return
         }
@@ -1380,7 +1441,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 "finish: INSERT FAILED into \(target): \(why) — text: \(quotedForLog(report.text))",
                 sensitive: true
             )
-            Notifier.post(title: "Spiel could not insert the text", body: why)
+            let needsPermission = !TextInserter.hasAccessibilityPermission()
+            Notifier.post(title: "Spiel could not insert the text", body: why,
+                          action: needsPermission ? .init(title: "Open Privacy Settings") { [weak self] in self?.grantAccessibility() } : nil,
+                          solved: { [weak self] in self?.isRecording == true || (needsPermission && TextInserter.hasAccessibilityPermission()) })
         }
         updateStatusItem()
     }
@@ -1402,7 +1466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             symbol = "pause.circle"
         } else if phase == .transcribingFile {
             symbol = "waveform"
-        } else if !hotkeyStatus.isHealthy || !listenHotkeyStatus.isHealthy || !screenshotHotkeyStatus.isHealthy || !engineReady {
+        } else if !hotkeyStatus.isHealthy || !listenHotkeyStatus.isHealthy || !screenshotHotkeyStatus.isHealthy || !engineReady || Self.microphoneRefused {
             symbol = "exclamationmark.triangle.fill"  // never look healthy when we aren't
         } else {
             symbol = "mic"
@@ -1480,12 +1544,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let note = mic.note {
             problems.append(NSMenuItem(title: "⚠︎ \(note.prefix(1).uppercased() + note.dropFirst())", action: nil, keyEquivalent: ""))
         }
+        if Self.microphoneRefused {
+            let item = NSMenuItem(title: "⚠︎ Allow \(PrivacyPane.microphone)…", action: #selector(openMicrophoneSettings), keyEquivalent: "")
+            item.target = self
+            problems.append(item)
+        }
         if TextInserter.isSecureInputEnabled() {
             let holder = secureInputHolderCached().map { " (\($0))" } ?? ""
             problems.append(NSMenuItem(title: Self.secureInputTitle(holder), action: nil, keyEquivalent: ""))
         }
         if !TextInserter.hasAccessibilityPermission() {
-            let item = NSMenuItem(title: "⚠︎ Allow Accessibility…", action: #selector(grantAccessibility), keyEquivalent: "")
+            let item = NSMenuItem(title: "⚠︎ Allow \(PrivacyPane.typing())…", action: #selector(grantAccessibility), keyEquivalent: "")
             item.target = self
             problems.append(item)
         }
@@ -1641,7 +1710,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let (after, error) = LaunchAtLogin.setEnabled(want)
         if let error {
             lastError = "Open at Login: \(error)"
-            Notifier.post(title: "Spiel could not change Open at Login", body: error)
+            Notifier.post(title: "Spiel could not change Open at Login", body: error,
+                          action: .init(title: "Open Login Items") { [weak self] in self?.openLoginItemsSettings() },
+                          solved: { (LaunchAtLogin.state() == .on) == want })
         } else if want, case .on = after,
                   let note = LaunchAtLogin.locationNote(bundlePath: Bundle.main.bundleURL.path) {
             Notifier.post(title: "Spiel will open at login", body: note)
@@ -1687,8 +1758,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func grantAccessibility() {
         TextInserter.requestAccessibilityPermission()
-        startAccessibilityPoll()
+        SetupModel.openPrivacyPane("Privacy_Accessibility")
+        startPermissionPoll()
     }
+
+    @objc private func openMicrophoneSettings() { SetupModel.openPrivacyPane("Privacy_Microphone") }
 }
 
 // MARK: - 2.4: hotkeys from Settings, hold-to-talk, Settings / History / Diagnostics
@@ -1932,7 +2006,7 @@ extension AppDelegate: NSWindowDelegate {
         let launch = LaunchAtLogin.state()
         m.openAtLogin = launch.isChecked
         switch launch {
-        case .requiresApproval: m.openAtLoginNote = "Turned off in System Settings → General → Login Items."
+        case .requiresApproval: m.openAtLoginNote = "Turned off in System Settings → General → \(PrivacyPane.loginItems())."
         case .unavailable(let why): m.openAtLoginNote = why
         default: m.openAtLoginNote = launch.isChecked ? LaunchAtLogin.locationNote(bundlePath: Bundle.main.bundleURL.path) : nil
         }
@@ -2071,7 +2145,8 @@ extension AppDelegate: NSWindowDelegate {
                 NSWorkspace.shared.activateFileViewerSelecting([dest])
             } catch {
                 DiagnosticLog.write("diagnostics FAILED: \(error)")
-                Notifier.post(title: "Spiel could not save diagnostics", body: "\(error.localizedDescription)")
+                Notifier.post(title: "Spiel could not save diagnostics", body: "\(error.localizedDescription)",
+                              action: .init(title: "Try Again") { [weak self] in self?.sendDiagnostics() })
             }
         }
     }
@@ -2216,12 +2291,16 @@ extension AppDelegate {
         }
         m.done = { [weak self] in self?.setupWindow?.close() }
         refreshSetupModel()
-        let window = setupWindow ?? makeWindow(title: "Set up Spiel", view: SetupView(model: m),
-                                               size: NSSize(width: 620, height: 640), autosave: "SpielSetup")
-        window.styleMask.remove(.resizable)
         // The window follows the view's height (an error message is taller than a tick).
-        (window.contentView as? NSHostingView<SetupView>)?.sizingOptions = [.preferredContentSize]
+        m.heightChanged = { [weak self] in
+            DispatchQueue.main.async { if let self, let w = self.setupWindow { self.fitToContent(w) } }
+        }
+        let window = setupWindow ?? makeWindow(title: "Set up Spiel", view: SetupView(model: m),
+                                               size: .zero, autosave: "SpielSetup", fitsContent: true)
         setupWindow = window
+        // A Dock icon for as long as setup is open: System Settings covers this window,
+        // and the Dock and ⌘-Tab are where people look for one that went missing.
+        NSApp.setActivationPolicy(.regular)
         present(window)
         setupPoll?.invalidate()
         // Accessibility grants do not notify the app, and the other two can change
@@ -2231,14 +2310,22 @@ extension AppDelegate {
         }
     }
 
+    /// The Dock icon (only there during setup), or opening Spiel again from Finder.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if let w = setupWindow, w.isVisible || w.isMiniaturized { present(w) }
+        return false
+    }
+
     fileprivate func refreshSetupModel() {
         let m = setupModel
-        m.microphone = AudioCapture.microphoneAuthorization()
+        let mic = AudioCapture.microphoneAuthorization()
+        if mic != m.microphone {
+            m.microphone = mic
+            updateStatusItem()  // the icon and menu show a refusal too
+        }
         let ax = TextInserter.hasAccessibilityPermission()
         if ax && !m.accessibility && setupWindow?.isVisible == true {
             DiagnosticLog.write("setup: accessibility granted")
-            accessibilityPoll?.invalidate()
-            accessibilityPoll = nil
             updateStatusItem()
         }
         m.accessibility = ax
@@ -2293,6 +2380,7 @@ extension AppDelegate {
     }
 
     fileprivate func setupClosed() {
+        NSApp.setActivationPolicy(.accessory)
         setupPoll?.invalidate()
         setupPoll = nil
         if !settings.setupCompleted {
@@ -2319,7 +2407,7 @@ extension AppDelegate {
         Task { @MainActor in
             if await self.notificationState() == .notDetermined { Notifier.requestAuthorization() }
         }
-        if !TextInserter.hasAccessibilityPermission() { startAccessibilityPoll() }
+        startPermissionPoll()
     }
 
     // MARK: Command-line tool

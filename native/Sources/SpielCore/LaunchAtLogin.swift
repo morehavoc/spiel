@@ -136,7 +136,7 @@ public enum LaunchAtLogin {
         switch state {
         case .on: return "on"
         case .off: return "off"
-        case .requiresApproval: return "blocked in System Settings → Login Items"
+        case .requiresApproval: return "blocked in System Settings → \(PrivacyPane.loginItems())"
         case .unavailable(let why): return "unavailable — \(why)"
         }
     }
