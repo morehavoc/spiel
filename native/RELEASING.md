@@ -63,7 +63,8 @@ holds the Dev feed: don't delete it or make it a full release. `scripts/bands.sh
 
 ### Release (to Dev)
 
-1. Bump `Sources/SpielCore/Version.swift` (`short` and `build`; build must grow) on main.
+1. Bump `Sources/SpielCore/Version.swift` (`short` and `build`) on main. Both must be higher than
+   in every version built before, also one that is only on Dev; the workflow checks this twice.
 2. Publish a **pre-release** tagged `v<version>` on that commit:
 
        gh release create v<version> --prerelease --target main --title "Spiel <version>" --notes "…"
@@ -73,11 +74,14 @@ holds the Dev feed: don't delete it or make it a full release. `scripts/bands.sh
 
 Forgot `--prerelease`? GitHub makes the release "latest" at once, and the Stable addresses 404
 because it has no files yet. The workflow's first job (`guard`, under a minute) makes it a
-pre-release and puts the previous Stable back. No copy can update in between, but the website's
+pre-release and puts the last finished Stable release back. No copy can update in between, but the website's
 download fails for that minute.
 
 A release that has its `appcast.xml` is finished and is never built again, on either band: bump the
 version instead. If only the last job (`dev-feed`) failed, use **Re-run failed jobs**.
+
+Builds take turns, and so do the Dev feed and Promote (`concurrency` with `queue: max`: waiting jobs
+are not cancelled). actionlint up to 1.7.12 doesn't know `queue` yet and reports it.
 
 ### Promote to Stable
 
