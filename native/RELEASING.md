@@ -6,7 +6,7 @@ GitHub Releases, and updated by Sparkle. A plain source build has no license gat
 
 ## Releases run on GitHub Actions
 
-`.github/workflows/release.yml` does the whole release when a GitHub release is
+`.github/workflows/release.yml` does the whole release when a GitHub pre-release is
 published: selftest, build with `-DOFFICIAL_BUILD`, Developer ID signing in a throwaway
 keychain, notarization with an App Store Connect API key, DMG, Sparkle appcast, and
 both files attached to the release. Nobody signs on a Mac.
@@ -38,25 +38,78 @@ working after two weekly checks.
 `SUPublicEDKey` in `scripts/bundle.sh`. Installed copies accept only updates signed with
 it. Keep a copy in 1Password; never commit it or put it on the NAS.
 
-### Release
+## Two update bands: Dev and Stable
 
-1. Bump `Sources/SpielCore/Version.swift` (`short` and `build`; build must grow) on main.
-2. Publish a release tagged `v<version>` on that commit:
+- **Dev** gets every release straight away, before it is tested.
+- **Stable** gets a version when Christopher promotes it, after testing it on Dev. It is the
+  same build: same files, same signatures, nothing rebuilt.
 
-       gh release create v<version> --target main --title "Spiel <version>" --notes "…"
+Each Mac picks its band in **Settings → Updates**. Stable is the default for every copy, old
+and new; About shows "(Dev)" on Dev.
 
-3. The workflow attaches `Spiel-<version>.dmg` and `appcast.xml`. Sparkle reads
-   `releases/latest/download/appcast.xml`, so the newest non-prerelease release is the
-   one every copy updates to (for the few minutes before the files land, the feed 404s
-   and copies just check again later). It also attaches the same DMG as `Spiel.dmg`, so
-   `https://github.com/morehavoc/spiel/releases/latest/download/Spiel.dmg` is always the
-   newest version; the Gumroad purchase page links there instead of hosting a file.
+How it works, all on GitHub Releases:
+
+| | Stable | Dev |
+|---|---|---|
+| on GitHub | the release marked **Latest** | a **pre-release** |
+| feed the app reads | `releases/latest/download/appcast.xml` | `releases/download/dev-feed/appcast.xml` |
+| download | `releases/latest/download/Spiel.dmg` (website, Gumroad) | the DMG on that release |
+| changed by | Promote to Stable | every release |
+
+GitHub never makes a pre-release "latest", so a Dev release can't reach the addresses that every
+copy before bands, the website and Gumroad use. `dev-feed` is one permanent pre-release that only
+holds the Dev feed: don't delete it or make it a full release. `scripts/bands.sh` does all of this;
+`scripts/test-bands.sh` tests it against a stand-in for GitHub.
+
+### Release (to Dev)
+
+1. Bump `Sources/SpielCore/Version.swift` (`short` and `build`) on main. Both must be higher than
+   in every version built before, also one that is only on Dev; the workflow checks this twice.
+2. Publish a **pre-release** tagged `v<version>` on that commit:
+
+       gh release create v<version> --prerelease --target main --title "Spiel <version>" --notes "…"
+
+3. The workflow attaches `Spiel-<version>.dmg`, the same DMG as `Spiel.dmg`, and `appcast.xml`,
+   then points the Dev feed at it.
+
+Forgot `--prerelease`? GitHub makes the release "latest" at once, and the Stable addresses 404
+because it has no files yet. The workflow's first job (`guard`, under a minute) makes it a
+pre-release and puts the last finished Stable release back. No copy can update in between, but the website's
+download fails for that minute.
+
+A release that has its `appcast.xml` is finished and is never built again, on either band: bump the
+version instead. If only the last job (`dev-feed`) failed, use **Re-run failed jobs**.
+
+Builds take turns, and so do the Dev feed and Promote (`concurrency` with `queue: max`: waiting jobs
+are not cancelled). actionlint up to 1.7.12 doesn't know `queue` yet and reports it.
+
+### Promote to Stable
+
+GitHub → Actions → [Promote to Stable](https://github.com/morehavoc/spiel/actions/workflows/promote.yml)
+→ **Run workflow** → the version, e.g. `2.13.0`. Or:
+
+    gh workflow run promote.yml -R morehavoc/spiel --ref main -f version=2.13.0
+
+It checks that the release is complete and its DMG matches its signature, makes it "latest", and
+checks that the public addresses serve those files. Any version from Dev can be promoted, not only
+the newest, but never one older than Stable has.
+
+### Switching, and bad releases
+
+No copy ever installs an older version.
+
+- **Stable → Dev:** checks at once and offers the newer Dev version.
+- **Dev → Stable:** a copy that is ahead keeps its version until Stable passes it; Settings says
+  so. An update that was already downloaded from Dev and is waiting for Quit still installs. To go
+  back at once, install `releases/latest/download/Spiel.dmg` by hand.
+- **A bad Dev release:** release a higher version with the fix. Stable is not affected. If the bad
+  one was promoted, promote the fix too.
 
 ### Locally
 
 `scripts/release.sh` still runs the same pipeline on a Mac with a Developer ID in the
-keychain and a `spiel-notary` notarytool profile (`--publish` tags and releases from
-there). `scripts/release.sh --dry-run` runs everything with the self-signed "Spiel Dev
+keychain and a `spiel-notary` notarytool profile (`--publish` tags and releases to
+Dev from there; the workflow it triggers then stops at its guard, because the files are already there). `scripts/release.sh --dry-run` runs everything with the self-signed "Spiel Dev
 Signing" identity and skips notarization and publishing.
 
 ## Building on jaws-mini

@@ -87,6 +87,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>Spiel transcribes your speech on-device.</string>
     <key>SUFeedURL</key>
     <string>https://github.com/morehavoc/spiel/releases/latest/download/appcast.xml</string>
+    <key>SpielDevFeedURL</key>
+    <string>https://github.com/morehavoc/spiel/releases/download/dev-feed/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>Ubolp1jJStMcCdTrSYBTDesGE6c24ENds062AiWuHto=</string>
 </dict>

@@ -32,6 +32,8 @@ jobs:
           if [ "$(grep -cE ': AppIntent' native/ios/SpielMobile/Intents.swift)" != "$(grep -c 'authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication' native/ios/SpielMobile/Intents.swift)" ]; then
             echo "::error::An AppIntent has no requiresAuthentication policy."; exit 1
           fi
+      - name: Update bands (against a stand-in for GitHub Releases)
+        run: native/scripts/test-bands.sh
       - name: Selftest
         working-directory: native
         run: |

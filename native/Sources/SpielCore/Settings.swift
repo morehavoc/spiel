@@ -141,6 +141,9 @@ public struct SpielSettings {
     public static let historyEnabledKey = "HistoryEnabled"
     public static let setupCompletedKey = "SetupCompleted"
     public static let listenStopShortcutKey = "ListenStopShortcut"
+    public static let updateBandKey = "UpdateBand"
+    public static let stableVersionSeenKey = "UpdateStableVersionSeen"
+    public static let updateCheckPendingKey = "UpdateCheckPending"
 
     /// Stored as `[keyCode, modifiers]`; the label is re-derived on read. A stored
     /// combo that fails the rules (hand-edited defaults, an older rule set) reads as
@@ -220,6 +223,30 @@ public struct SpielSettings {
             if let v = newValue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty { defaults.set(v, forKey: Self.listenStopShortcutKey) }
             else { defaults.removeObject(forKey: Self.listenStopShortcutKey) }
         }
+    }
+    /// Settings → Updates. Unset (every copy from before bands, every new one) or
+    /// unreadable = Stable: nobody is on Dev without choosing it.
+    public var updateBand: UpdateBand {
+        get { defaults.string(forKey: Self.updateBandKey).flatMap(UpdateBand.init(rawValue:)) ?? .stable }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Self.updateBandKey) }
+    }
+    /// What the Stable feed offered when it was last read, so Settings can say after a
+    /// relaunch that this copy is ahead of it. Stored as `[short, build]`.
+    public var stableVersionSeen: UpdateBand.Version? {
+        get {
+            guard let a = defaults.stringArray(forKey: Self.stableVersionSeenKey), a.count == 2, let build = Int(a[1]) else { return nil }
+            return .init(short: a[0], build: build)
+        }
+        nonmutating set {
+            if let newValue { defaults.set([newValue.short, String(newValue.build)], forKey: Self.stableVersionSeenKey) }
+            else { defaults.removeObject(forKey: Self.stableVersionSeenKey) }
+        }
+    }
+    /// `UpdateBand.OwedCheck.owed`: switched, and the new band's feed was never read. Kept,
+    /// so quitting or being offline doesn't lose the check.
+    public var updateCheckPending: Bool {
+        get { defaults.bool(forKey: Self.updateCheckPendingKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.updateCheckPendingKey) }
     }
     /// The first-run setup window was finished or dismissed (2.5). Unset on a
     /// fresh install; an upgrade with every permission already granted gets it set

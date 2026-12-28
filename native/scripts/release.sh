@@ -5,7 +5,8 @@
 #
 #   scripts/release.sh             build, sign, notarize, DMG, appcast (nothing published)
 #   scripts/release.sh --publish   the same, then tag v<version>, push the tag and create
-#                                  the GitHub release with the DMG + appcast.xml
+#                                  the GitHub pre-release with the DMG + appcast.xml, and
+#                                  point the Dev feed at it (scripts/bands.sh)
 #   scripts/release.sh --ci        the GitHub Actions path (.github/workflows/release.yml): the
 #                                  release and its tag already exist; notarizes with an App
 #                                  Store Connect API key and uploads the DMG + appcast to it
@@ -28,7 +29,7 @@ for a in "$@"; do
     --dry-run) DRY=1 ;;
     --publish) PUBLISH=1 ;;
     --ci) CI_MODE=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "release: unknown option $a" >&2; exit 1 ;;
   esac
 done
@@ -320,20 +321,26 @@ fi
 
 # ---------------------------------------------------------------------------------
 # A second copy named Spiel.dmg, so .../releases/latest/download/Spiel.dmg always
-# points at the newest version (the Gumroad purchase page links to it). The appcast
-# keeps pointing at the versioned name.
+# points at the version on Stable (the Gumroad purchase page links to it). The appcast
+# keeps pointing at the versioned name. Every release starts on Dev, as a pre-release;
+# `scripts/bands.sh promote` moves it to Stable with these same files.
 LATEST_DMG="$WORK/Spiel.dmg"
 cp "$DMG" "$LATEST_DMG"
 
 if [ "$CI_MODE" = 1 ]; then
   step "upload to the $TAG release"
-  gh release upload "$TAG" "$DMG" "$LATEST_DMG" "$APPCAST" --repo "$REPO" --clobber
+  "$ROOT/scripts/bands.sh" check-dev "$TAG"
+  # The appcast last: a release that has one is complete, and is never built again.
+  gh release upload "$TAG" "$DMG" "$LATEST_DMG" --repo "$REPO" --clobber
+  gh release upload "$TAG" "$APPCAST" --repo "$REPO"
 elif [ "$PUBLISH" = 1 ]; then
   step "publish $TAG"
+  "$ROOT/scripts/bands.sh" check-newer "$TAG"
   git tag -a "$TAG" -m "Spiel $VERSION (build $BUILD)"
   git push origin "$TAG"
-  gh release create "$TAG" "$DMG" "$LATEST_DMG" "$APPCAST" --repo "$REPO" --verify-tag --latest \
+  gh release create "$TAG" "$DMG" "$LATEST_DMG" "$APPCAST" --repo "$REPO" --verify-tag --prerelease \
     --title "Spiel $VERSION" --notes "Spiel $VERSION (build $BUILD)"
+  "$ROOT/scripts/bands.sh" dev-feed "$TAG"
 else
   step "not published (run with --publish to tag $TAG and create the GitHub release)"
 fi

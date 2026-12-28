@@ -1,7 +1,9 @@
-# Builds, signs, notarizes and publishes the official Spiel when a GitHub release is published.
+# Builds, signs, notarizes and publishes the official Spiel to Dev when a GitHub pre-release is
+# published. "Promote to Stable" (promote.yml) moves a tested version to everyone else.
 # The release must be tagged v<version> on a commit of main whose native/Sources/SpielCore/Version.swift
-# says that version. The DMG and appcast.xml are attached to the release; installed copies read
-# https://github.com/morehavoc/spiel/releases/latest/download/appcast.xml (Sparkle).
+# says that version. The DMG and appcast.xml are attached to the release, and the Dev feed
+# (releases/download/dev-feed/appcast.xml) is pointed at it. Stable copies read
+# releases/latest/download/appcast.xml, and GitHub never makes a pre-release "latest".
 #
 # Secrets (Settings → Secrets and variables → Actions). The four Apple ones are the same values
 # Margins uses (margins-v2 docs/releasing.md):
@@ -19,15 +21,32 @@ on:
   release:
     types: [published]
 
-concurrency:
-  group: release-spiel
-  cancel-in-progress: false
-
 permissions:
   contents: write
 
 jobs:
+  # Runs first and fast: a release published without "pre-release" is "latest" until this undoes it.
+  guard:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: This release is on Dev only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: native/scripts/bands.sh guard "$TAG"
+
   release:
+    needs: guard
+    # One build at a time, and none dropped from the queue (without `queue: max` a third would
+    # cancel the second). Not on the whole workflow: the guard must never wait for a build.
+    concurrency:
+      group: release-spiel
+      queue: max
     runs-on: macos-26 # SpeechAnalyzer needs the macOS 26 SDK
     timeout-minutes: 60
     steps:
@@ -131,3 +150,22 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/sparkle.key"
           security delete-keychain "$RUNNER_TEMP/spiel-signing.keychain-db" 2>/dev/null || true
+
+  # Its own job, so "Re-run failed jobs" can repeat it without building again.
+  dev-feed:
+    needs: release
+    # Shared with promote.yml: one writer at a time, every one of them gets its turn.
+    concurrency:
+      group: spiel-feeds
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Offer it to copies on Dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: native/scripts/bands.sh dev-feed "$TAG"

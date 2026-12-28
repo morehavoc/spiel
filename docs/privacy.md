@@ -36,7 +36,8 @@ connection, the service on the other end sees your IP address.
 - Speaker model download from Hugging Face (about 21 MB), once, the first time you use
   Listen or transcribe a file with **Label Speakers** on, or set up **Your Voice**.
 - Update checks with GitHub, where Spiel's updates are published. They happen automatically
-  if you allowed it, or when you choose **Check for Updates…**.
+  if you allowed it, when you choose **Check for Updates…**, or when
+  you switch between Stable and Dev updates in Settings.
 
 ### iPhone app
 
