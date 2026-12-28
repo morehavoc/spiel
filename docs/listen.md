@@ -20,8 +20,8 @@ Screen Recording.)
 After you stop, Spiel adds speaker labels to the saved transcript, usually within a few
 seconds. The panel says **Labelling speakers…** until they're in, then shows them too. You get
 **Me** for your lines and **Speaker 1**, **Speaker 2** … for everyone else. For **Me**,
-choose **Set Up Your Voice…** from the menu once and read the short text aloud (about 20
-seconds). Spiel keeps a voice print made of numbers, never the recording. The speaker model
+choose **Set Up Your Voice…** from the menu once, click **Start**, wait for **Speak now** and
+read the short text aloud (about 25 seconds). Spiel keeps a voice print made of numbers, never the recording. The speaker model
 is a one-time download of about 21 MB. To turn labels off, uncheck **Label Speakers** in the
 menu.
 

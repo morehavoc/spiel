@@ -141,7 +141,8 @@ case "selftest":
     let sem = DispatchSemaphore(value: 0)
     var code: Int32 = 0
     Task.detached { code = await SelfTest.run(); sem.signal() }
-    sem.wait()
+    // Not a plain wait: some tests are @MainActor and need the main run loop.
+    while sem.wait(timeout: .now()) == .timedOut { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
     exit(code)
 
 case "doctor":

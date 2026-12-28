@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var labelRuns: [LabelRun] = []
     private var labelTask: Task<Void, Never>?
     private var labellingHint = LabellingHint()
-    private lazy var voiceModel = VoiceSetupModel(diarizer: diarizer)
+    private lazy var voiceSetup = VoiceSetupFlow(environment: .live(diarizer: diarizer))
     private var voiceWindow: NSWindow?
 
     private var session: DictationSession?
@@ -1177,12 +1177,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showYourVoice() {
-        voiceModel.canStart = { [weak self] in self?.phase == .idle }
-        voiceModel.preferredDeviceUID = { [weak self] in self?.settings.microphone?.uid }
-        voiceModel.close = { [weak self] in self?.voiceWindow?.performClose(nil) }
-        voiceModel.refresh()
-        let window = voiceWindow ?? makeWindow(title: "Your Voice", view: VoiceSetupView(model: voiceModel),
-                                               size: NSSize(width: 480, height: 330), autosave: "SpielYourVoice")
+        voiceSetup.canStart = { [weak self] in self?.phase == .idle }
+        voiceSetup.preferredDeviceUID = { [weak self] in self?.settings.microphone?.uid }
+        if voiceWindow?.isVisible != true { voiceSetup.windowOpened() }
+        let window = voiceWindow ?? makeWindow(title: "Your Voice",
+                                               view: VoiceSetupView(flow: voiceSetup, close: { [weak self] in self?.voiceWindow?.performClose(nil) }),
+                                               size: .zero, autosave: "SpielYourVoice", fitsContent: true)
         voiceWindow = window
         present(window)
     }
@@ -1957,7 +1957,7 @@ extension AppDelegate: NSWindowDelegate {
         present(window)
     }
 
-    fileprivate func makeWindow<V: View>(title: String, view: V, size: NSSize, autosave: String) -> NSWindow {
+    fileprivate func makeWindow<V: View>(title: String, view: V, size: NSSize, autosave: String, fitsContent: Bool = false) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.title = title
@@ -1966,7 +1966,25 @@ extension AppDelegate: NSWindowDelegate {
         w.delegate = self
         w.center()
         w.setFrameAutosaveName(autosave)
+        if fitsContent { fitToContent(w) }
         return w
+    }
+
+    /// The window is exactly as big as its content and can't be resized. The saved frame
+    /// gives the position only: up to 2.12 Your Voice was resizable and too small for its
+    /// text, and that size is still saved on people's Macs.
+    private func fitToContent(_ w: NSWindow) {
+        w.styleMask.remove(.resizable)
+        guard let size = w.contentView?.fittingSize else { return }
+        let top = w.frame.maxY
+        w.setContentSize(size)
+        w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: top))
+        // Taller than before: keep the buttons on the screen.
+        guard let screen = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var f = w.frame
+        f.origin.x = max(screen.minX, min(f.minX, screen.maxX - f.width))
+        f.origin.y = min(screen.maxY - f.height, max(f.minY, screen.minY))
+        w.setFrame(f, display: false)
     }
 
     fileprivate func present(_ window: NSWindow) {
@@ -1978,6 +1996,8 @@ extension AppDelegate: NSWindowDelegate {
         // Closing Settings mid-recording must give the hotkeys back.
         if (notification.object as? NSWindow) === settingsWindow { settingsModel.cancelRecording() }
         if (notification.object as? NSWindow) === setupWindow { setupClosed() }
+        // Your Voice mid-reading: the microphone goes off.
+        if let w = notification.object as? NSWindow, w === voiceWindow { voiceSetup.windowClosed() }
     }
 
     /// An accessory app has no menu bar of its own, but key equivalents are routed
