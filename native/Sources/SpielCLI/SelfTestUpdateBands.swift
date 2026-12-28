@@ -40,10 +40,13 @@ extension SelfTest {
         expect(UpdateBand.stable.notice(installed: V(short: "2.9.0", build: 9), stable: V(short: "2.10.0", build: 10)) ?? "nil", "nil",
                "builds are compared as numbers (9 is older than 10)")
         expect(UpdateBand.stable.notice(installed: v2, stable: v1, onQuit: v3) ?? "nil",
-               "2.13.2 was already downloaded from Dev and installs when you quit Spiel. It stays until Stable (2.13.0) catches up.",
+               "2.13.2 was already downloaded from Dev and installs when you quit Spiel. It stays until Stable catches up.",
                "a Dev update already waiting for Quit is said")
+        expect(UpdateBand.stable.notice(installed: v2, stable: nil, onQuit: v3)?.prefix(6).description ?? "nil", "2.13.2", "…also before Stable was read")
         expect(UpdateBand.stable.notice(installed: v1, stable: v2, onQuit: v2) ?? "nil", "nil", "a waiting Stable update needs no word")
 
+        settings.updateCheckPending = true
+        expect(SpielSettings(defaults: UserDefaults(suiteName: suite)!).updateCheckPending ? "kept" : "lost", "kept", "a check owed after a switch survives a quit")
         expect(settings.stableVersionSeen.map(\.short) ?? "nil", "nil", "Stable's version is unknown until the feed was read")
         settings.stableVersionSeen = v1
         expect(settings.stableVersionSeen == v1 ? "same" : "differs", "same", "…and remembered over a relaunch")

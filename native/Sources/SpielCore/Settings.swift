@@ -143,6 +143,7 @@ public struct SpielSettings {
     public static let listenStopShortcutKey = "ListenStopShortcut"
     public static let updateBandKey = "UpdateBand"
     public static let stableVersionSeenKey = "UpdateStableVersionSeen"
+    public static let updateCheckPendingKey = "UpdateCheckPending"
 
     /// Stored as `[keyCode, modifiers]`; the label is re-derived on read. A stored
     /// combo that fails the rules (hand-edited defaults, an older rule set) reads as
@@ -240,6 +241,12 @@ public struct SpielSettings {
             if let newValue { defaults.set([newValue.short, String(newValue.build)], forKey: Self.stableVersionSeenKey) }
             else { defaults.removeObject(forKey: Self.stableVersionSeenKey) }
         }
+    }
+    /// Switched, and the new band has not been checked yet; kept, so a quit in between
+    /// doesn't lose it.
+    public var updateCheckPending: Bool {
+        get { defaults.bool(forKey: Self.updateCheckPendingKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.updateCheckPendingKey) }
     }
     /// The first-run setup window was finished or dismissed (2.5). Unset on a
     /// fresh install; an upgrade with every permission already granted gets it set

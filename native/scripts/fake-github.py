@@ -9,7 +9,7 @@ updates on one Mac. Nothing here talks to GitHub.
 It keeps GitHub's rules: a full release becomes "latest" when published, a pre-release never is.
 FAKE_GH_FAIL=<word> makes every gh call whose arguments contain that word fail.
 """
-import fnmatch, hashlib, json, os, pathlib, shutil, subprocess, sys
+import fnmatch, hashlib, json, os, pathlib, shutil, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOME = pathlib.Path(os.environ["FAKE_GITHUB"])
@@ -122,6 +122,9 @@ class Handler(BaseHTTPRequestHandler):
             tag, name = parts[2], parts[3]
         f = HOME / "assets" / str(tag) / str(name)
         ok = tag is not None and f.is_file()
+        slow = HOME / "slow"  # "<tag> <seconds>": answers for that tag wait
+        if slow.exists() and slow.read_text().split()[0] == parts[2]:
+            time.sleep(float(slow.read_text().split()[1]))
         body = f.read_bytes() if ok else b"Not Found"
         self.send_response(200 if ok else 404)
         self.send_header("Content-Length", str(len(body)))

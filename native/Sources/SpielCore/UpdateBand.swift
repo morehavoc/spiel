@@ -33,14 +33,14 @@ public enum UpdateBand: String, CaseIterable, Sendable {
 
     /// The line under the switch when this copy is ahead of its band; nil otherwise.
     /// - stable: what the Stable feed offered when last read; nil = not read yet.
-    /// - onQuit: a version already downloaded that Sparkle installs when Spiel quits.
+    /// - onQuit: a version already downloaded from Dev that Sparkle installs when Spiel quits.
     ///   Sparkle can't take that back, so after a switch to Stable it is said.
     public func notice(installed: Version, stable: Version?, onQuit: Version? = nil) -> String? {
-        guard self == .stable, let stable else { return nil }
-        if let onQuit, onQuit.build > stable.build, onQuit.build > installed.build {
-            return "\(onQuit.short) was already downloaded from Dev and installs when you quit Spiel. It stays until Stable (\(stable.short)) catches up."
+        guard self == .stable else { return nil }
+        if let onQuit, onQuit.build > installed.build, onQuit.build > stable?.build ?? 0 {
+            return "\(onQuit.short) was already downloaded from Dev and installs when you quit Spiel. It stays until Stable catches up."
         }
-        guard installed.build > stable.build else { return nil }
+        guard let stable, installed.build > stable.build else { return nil }
         return "You have \(installed.short), newer than Stable (\(stable.short)). It stays until Stable catches up."
     }
 }

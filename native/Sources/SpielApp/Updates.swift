@@ -13,7 +13,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     /// The band the running (or last) check was started for. A switch can land while a
     /// feed is loading; that answer must not be taken for the new band's.
     private var checkedBand: UpdateBand?
-    /// Downloaded by an automatic update and waiting for Spiel to quit.
+    /// Downloaded from Dev by an automatic update and waiting for Spiel to quit.
     private var onQuit: UpdateBand.Version?
     /// Settings shows `notice`; called when it may have changed.
     var changed: () -> Void = {}
@@ -22,6 +22,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         self.settings = settings
         super.init()
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        checkIfPending()
     }
 
     var band: UpdateBand { settings.updateBand }
@@ -38,13 +39,17 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         settings.updateBand = band
         DiagnosticLog.write("update band → \(band.rawValue)")
         changed()
-        check()
+        settings.updateCheckPending = true
+        checkIfPending()
     }
 
-    /// Silent unless there is an update. While another check or update window is up,
-    /// `didFinishUpdateCycleFor` does it afterwards.
-    private func check() {
-        guard !controller.updater.sessionInProgress else { return }
+    /// Silent unless there is an update. Sparkle does one thing at a time: during another
+    /// check, an open update window or its scheduling, the delegate calls below try again.
+    /// With a Dev version waiting for Quit, Sparkle would only offer that one again, so
+    /// Stable is checked at the next launch.
+    private func checkIfPending() {
+        guard settings.updateCheckPending, !controller.updater.sessionInProgress else { return }
+        guard band == .dev || onQuit == nil else { return }
         controller.updater.checkForUpdatesInBackground()
     }
 
@@ -56,6 +61,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         checkedBand = band
+        settings.updateCheckPending = false
     }
 
     func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
@@ -78,14 +84,21 @@ final class Updates: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
-        onQuit = Int(item.versionString).map { .init(short: item.displayVersionString, build: $0) }
+        if checkedBand == .dev { onQuit = Int(item.versionString).map { .init(short: item.displayVersionString, build: $0) } }
         changed()
         return false
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        // Switched while this ran: the new band has not been checked yet.
-        guard let checkedBand, checkedBand != band else { return }
-        DispatchQueue.main.async { self.check() }
+        // Not later: Sparkle schedules its next check right after this, which counts as a session.
+        checkIfPending()
+    }
+
+    func updater(_ updater: SPUUpdater, willScheduleUpdateCheckAfterDelay delay: TimeInterval) {
+        DispatchQueue.main.async { self.checkIfPending() }
+    }
+
+    func updaterWillNotScheduleUpdateCheck(_ updater: SPUUpdater) {
+        DispatchQueue.main.async { self.checkIfPending() }
     }
 }

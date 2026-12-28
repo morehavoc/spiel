@@ -7,7 +7,7 @@ import SwiftUI
 /// the view only reads and asks.
 @MainActor
 final class SettingsModel: ObservableObject {
-    enum Tab: Hashable { case general, vocabulary }
+    enum Tab: Hashable { case general, vocabulary, updates }
     @Published var tab: Tab = .general
 
     @Published var dictationCombo = HotkeyManager.Combo.defaultCombo
@@ -163,6 +163,9 @@ struct SettingsView: View {
             VocabularySettings(model: model)
                 .tabItem { Label("Vocabulary", systemImage: "character.book.closed") }
                 .tag(SettingsModel.Tab.vocabulary)
+            UpdateSettings(model: model)
+                .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
+                .tag(SettingsModel.Tab.updates)
         }
         .padding(12)
         .frame(minWidth: 560, minHeight: 600)
@@ -237,17 +240,6 @@ private struct GeneralSettings: View {
                 ))
                 Button("Clear History") { model.clearHistory() }
             }
-            Section("Updates") {
-                Picker("Update to", selection: Binding(
-                    get: { model.updateBand },
-                    set: { model.updateBand = $0; model.setUpdateBand($0) }
-                )) {
-                    ForEach(UpdateBand.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Text(UpdateBand.explanation).font(.callout).foregroundStyle(.secondary)
-                if let notice = model.updateNotice { Text(notice).font(.callout) }
-            }
             Section("General") {
                 Toggle("Open at Login", isOn: Binding(get: { model.openAtLogin }, set: { _ in model.toggleOpenAtLogin() }))
                 if let note = model.openAtLoginNote {
@@ -282,6 +274,27 @@ private struct GeneralSettings: View {
                 Text(note).font(.callout).foregroundStyle(.red)
             }
         }
+    }
+}
+
+private struct UpdateSettings: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Update to", selection: Binding(
+                    get: { model.updateBand },
+                    set: { model.updateBand = $0; model.setUpdateBand($0) }
+                )) {
+                    ForEach(UpdateBand.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(UpdateBand.explanation).font(.callout).foregroundStyle(.secondary)
+                if let notice = model.updateNotice { Text(notice).font(.callout) }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
