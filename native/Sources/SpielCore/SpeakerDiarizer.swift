@@ -43,6 +43,9 @@ public actor SpeakerDiarizer {
         init(_ m: OfflineDiarizerManager) { self.m = m }
     }
     private var manager: Held?
+    /// The load in progress. An actor lets other calls in while it awaits, so a second
+    /// `prepare()` joins this one instead of downloading and loading everything again.
+    private var loading: Task<Held, Error>?
     public private(set) var loadSeconds: Double?
 
     public init() {}
@@ -52,10 +55,18 @@ public actor SpeakerDiarizer {
     /// Downloads (first time) and compiles the models. Safe to call again.
     public func prepare() async throws {
         if manager != nil { return }
+        // Stored here too: this call can resume before the one that started the load does,
+        // and its caller goes straight on to use `manager`.
+        if let loading { manager = try await loading.value; return }
         let started = Date()
-        let held = Held(OfflineDiarizerManager(config: Self.config))
-        try await held.m.prepareModels(directory: Self.modelsDirectory)
-        manager = held
+        let task = Task {
+            let held = Held(OfflineDiarizerManager(config: Self.config))
+            try await held.m.prepareModels(directory: Self.modelsDirectory)
+            return held
+        }
+        loading = task
+        defer { loading = nil }
+        manager = try await task.value
         loadSeconds = Date().timeIntervalSince(started)
     }
 
@@ -86,6 +97,11 @@ public actor SpeakerDiarizer {
     /// The owner's voice profile from a ~20 s clip of them reading (Settings → Your Voice).
     public func enroll(_ url: URL) async throws -> Result<VoiceProfile, VoiceProfile.EnrollError> {
         VoiceProfile.enroll(try await diarization(url), model: Self.repoFolder)
+    }
+
+    /// Same, from 16 kHz mono samples in memory (the Mac never writes the reading to disk).
+    public func enroll(samples: [Float]) async throws -> Result<VoiceProfile, VoiceProfile.EnrollError> {
+        VoiceProfile.enroll(try await diarization(samples: samples), model: Self.repoFolder)
     }
 
     /// Which voice in `d` is the owner's, using the saved profile (nil without one,
