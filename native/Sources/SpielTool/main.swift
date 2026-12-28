@@ -398,7 +398,7 @@ func runTranscripts(_ args: [String]) -> Never {
     if FileManager.default.fileExists(atPath: folder.path) {
         do { items = try ListenTranscripts.list(in: folder) } catch {
             err("spiel: cannot read \(folder.path): \(error.localizedDescription)")
-            err("spiel: if your terminal was refused access to Documents, allow it in System Settings → Privacy & Security → Files and Folders")
+            err("spiel: if your terminal was refused access to Documents, allow it in System Settings → Privacy & Security → \(PrivacyPane.files)")
             finish(.unreadable)
         }
     } else {
@@ -528,11 +528,11 @@ func runDoctor() -> Never {
     let tState: String
     if !FileManager.default.fileExists(atPath: folder.path) { tState = "none yet" }
     else if let items = try? ListenTranscripts.list(in: folder) { tState = "\(items.count) readable" }
-    else { tState = "NOT readable from this terminal — allow it Documents access in System Settings → Privacy & Security → Files and Folders" }
+    else { tState = "NOT readable from this terminal — allow it Documents access in System Settings → Privacy & Security → \(PrivacyPane.files)" }
     line("Listen transcripts", "\(tState) — \(folder.path)")
     let h = DictationHistory.load()
     line("history", "\(h.note ?? "\(h.history.entries.count) entries")\(s.historyEnabled ? "" : " (history is off in Settings)") — \(DictationHistory.defaultURL.path)")
-    line("permissions", "none needed to transcribe files (no microphone, no Accessibility); reading Listen transcripts needs this terminal to have Documents access")
+    line("permissions", "none needed to transcribe files (no microphone, no \(PrivacyPane.typing())); reading Listen transcripts needs this terminal to have Documents access")
     finish(.ok)
 }
 

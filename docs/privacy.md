@@ -160,8 +160,9 @@ problems.
 In System Settings → Privacy & Security:
 
 - Microphone, to hear you.
-- Accessibility, to type into other apps.
-- Screen Recording, only for screenshots in Listen (and, on macOS older than 14.2, for
+- Device Control and Data Access, to type into other apps. macOS 26 and older call it
+  Accessibility; from macOS 27.3 Apple calls it System & App Protection Override.
+- Screen & System Audio Recording, only for screenshots in Listen (and, on macOS older than 14.2, for
   Listen's system audio).
 - System Audio Recording (macOS 14.2 and later), for the other side of a call in Listen.
 - macOS may also ask for access to your Documents folder, where transcripts are saved.

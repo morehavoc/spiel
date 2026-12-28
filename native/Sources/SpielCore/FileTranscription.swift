@@ -23,6 +23,18 @@ public enum AudioFileReader {
         }
     }
 
+    /// Why a file could not be read, for someone who just picked it. The message's
+    /// title already names the file; the log keeps the technical reason.
+    public static func problem(_ error: Error) -> String {
+        switch error {
+        case ReadError.missing: return "The file isn't there any more."
+        case ReadError.noAudio: return "It has no sound in it."
+        case ReadError.unreadable(let why) where why.hasSuffix("permission denied"): return "Spiel isn't allowed to open it."
+        case ReadError.unreadable: return "It's damaged, or not a sound or video format macOS can play."
+        default: return error.localizedDescription
+        }
+    }
+
     /// The file's length in seconds, for a progress bar. nil = the container does not say.
     public static func duration(_ url: URL) async -> Double? {
         guard let d = try? await AVURLAsset(url: url).load(.duration), d.isNumeric, d.seconds > 0 else { return nil }

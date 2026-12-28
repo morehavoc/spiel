@@ -38,6 +38,7 @@ final class SetupModel: ObservableObject {
     var requestScreenRecording: () -> Void = {}
     var retryModel: () -> Void = {}
     var done: () -> Void = {}
+    var heightChanged: () -> Void = {}
 
     var modelSatisfied: Bool { if case .ready = model { return true }; return false }
     var remaining: Int {
@@ -92,6 +93,10 @@ struct SetupView: View {
         }
         .padding(20)
         .frame(width: 620)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { g in
+            Color.clear.onChange(of: g.size.height) { model.heightChanged() }
+        })
     }
 
     // MARK: Rows
@@ -117,18 +122,18 @@ struct SetupView: View {
     private var microphoneDetail: String {
         switch model.microphone {
         case .authorized, .notDetermined: return ""
-        case .denied: return "Turn Spiel on in Privacy & Security → Microphone."
+        case .denied: return "Turn Spiel on in Privacy & Security → \(PrivacyPane.microphone)."
         case .restricted: return "Blocked by a profile on this Mac."
         }
     }
 
     private var accessibilityRow: some View {
-        StepRow(number: 2, title: "Accessibility", status: model.accessibility ? .done : .todo,
+        StepRow(number: 2, title: PrivacyPane.typing(), status: model.accessibility ? .done : .todo,
                 detail: model.accessibility
                     ? ""
                     : "Lets Spiel type into other apps. If Spiel is already on in the list, remove it with − and add it again.") {
             if !model.accessibility {
-                Button("Open Accessibility Settings") { model.requestAccessibility() }
+                Button("Open Privacy Settings") { model.requestAccessibility() }
             }
         }
     }
@@ -144,7 +149,7 @@ struct SetupView: View {
             switch model.notifications {
             case .allowed: return ""
             case .notDetermined: return "Only used when something goes wrong."
-            case .denied: return "Off. Problems show in the Spiel menu instead."
+            case .denied: return "Off. Problems show in a small Spiel window instead."
             }
         }()) {
             switch model.notifications {
@@ -156,10 +161,10 @@ struct SetupView: View {
     }
 
     private var screenRecordingRow: some View {
-        StepRow(number: 4, title: "Screen Recording", status: model.screenRecording ? .done : .todo,
+        StepRow(number: 4, title: PrivacyPane.screenRecording, status: model.screenRecording ? .done : .todo,
                 detail: model.screenRecording ? "" : "Optional. For screenshots in Listen.") {
             if !model.screenRecording {
-                Button("Open Screen Recording Settings") { model.requestScreenRecording() }
+                Button("Open Privacy Settings") { model.requestScreenRecording() }
             }
         }
     }
@@ -213,11 +218,7 @@ struct SetupView: View {
                 } else {
                     ProgressView().progressViewStyle(.linear)
                 }
-                Text([
-                    "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) downloaded",
-                    fraction.map { "\(Int(($0 * 100).rounded(.down)))%" },
-                    files,
-                ].compactMap { $0 }.joined(separator: " · "))
+                Text(ModelLoadProgress.line(bytes: bytes, fraction: fraction, files: files))
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
         case .checking, .compiling:

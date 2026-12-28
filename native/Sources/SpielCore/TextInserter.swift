@@ -135,10 +135,10 @@ public final class TextInserter: @unchecked Sendable {
             scheduleRescueClear(text)
             return Outcome(
                 method: .failed,
-                detail: "Accessibility is not granted to this build, so macOS dropped the paste keystroke. "
-                      + "Your text is on the clipboard -- press Cmd+V. "
-                      + "If Spiel is already listed and ON in System Settings > Privacy & Security > Accessibility, "
-                      + "that entry belongs to an older build: remove it with the minus button and re-add this one."
+                detail: "Spiel isn't allowed to type into other apps. "
+                      + "Your text is on the clipboard: press ⌘V. "
+                      + "Turn Spiel on in Privacy & Security → \(PrivacyPane.typing()). "
+                      + "If it's already on, that is an older build: remove it with − and add it again."
             )
         }
 

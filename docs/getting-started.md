@@ -16,7 +16,7 @@ disk space for the speech model, and an internet connection the first time you o
 2. Open **Spiel.dmg** and drag **Spiel** into the **Applications** folder.
 3. Open Spiel from Applications.
 
-Spiel has no Dock icon. It lives in the menu bar at the top right of your screen, near the
+Spiel has no Dock icon, except while the setup window is open. It lives in the menu bar at the top right of your screen, near the
 clock, and the **Set up Spiel** window opens on first launch. While the speech model loads,
 the menu bar icon is a warning triangle; it turns into a microphone when Spiel is ready.
 
@@ -25,16 +25,19 @@ the menu bar icon is a warning triangle; it turns into a microphone when Spiel i
 The setup window takes you through each step:
 
 1. **Microphone**, so Spiel can hear you.
-2. **Accessibility**, so Spiel can type into other apps. Turn Spiel on in System Settings →
-   Privacy & Security → Accessibility.
-3. **Notifications**, so Spiel can tell you when something goes wrong.
-4. **Screen Recording**, which is optional and only used for
+2. **Device Control and Data Access**, so Spiel can type into other apps. Turn Spiel on in
+   System Settings → Privacy & Security → Device Control and Data Access. That's the name on
+   macOS 27; see [the names on other versions](privacy.md#mac).
+3. **Notifications**, so Spiel can tell you when something goes wrong. With notifications
+   off, Spiel shows problems in a small window of its own.
+4. **Screen & System Audio Recording**, which is optional and only used for
    [screenshots in Listen](listen.md#screenshots).
 5. **Speech model**, a one-time download of about 700 MB followed by a short "Preparing"
    step. After that Spiel works without the internet.
 6. **Try it**, which shows you the key to press.
 
-You can open it again any time from the menu: **Help → Setup…**.
+If System Settings covers the setup window, click Spiel in the Dock to bring it back. You
+can open it again any time from the menu: **Help → Setup…**.
 
 The first time you save a Listen transcript, macOS may ask whether Spiel can use your
 Documents folder. That's where transcripts go.

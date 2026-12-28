@@ -11,9 +11,9 @@ each paragraph.
 **Listen hears both sides.** It records your microphone and, with **Listen Includes System
 Audio** on in the menu (the default), what your Mac is playing, so the other people on a
 call are in the transcript even when you wear headphones. On macOS 14.2 and later the first
-Listen asks to **Allow** System Audio Recording; Spiel doesn't need Screen Recording for
-this, and the screen-recording indicator stays off. (On older macOS, system audio uses
-Screen Recording.)
+Listen asks to **Allow** System Audio Recording; Spiel doesn't need to record your
+screen for this, and the screen-recording indicator stays off. (On older macOS, system audio
+needs Spiel on in Privacy & Security → Screen & System Audio Recording.)
 
 ## Who said what
 
@@ -88,8 +88,8 @@ The image goes in a folder next to the transcript with the same name, and the tr
 gets an image line at that moment, so Markdown apps show it inline. If you move or send the
 `.md` file, move or send that folder with it, or the images won't show.
 
-The first screenshot asks for Screen Recording permission (System Settings → Privacy &
-Security → Screen Recording), and macOS may ask you to reopen Spiel afterwards.
+The first screenshot asks for permission to record the screen (System Settings →
+Privacy & Security → Screen & System Audio Recording), and macOS may ask you to reopen Spiel afterwards.
 
 ### Advanced
 

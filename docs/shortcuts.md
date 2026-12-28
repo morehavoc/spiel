@@ -76,7 +76,7 @@ puts the transcript on your clipboard.
 
 ## When it doesn't run
 
-On the Mac, if the Shortcut fails or is missing, Spiel shows a notification with the
+On the Mac, if the Shortcut fails or is missing, Spiel shows a message with the
 reason. A Shortcut still running after 10 minutes (one waiting for you to answer a question,
 for example) is stopped. Nothing runs if the transcript couldn't be saved.
 

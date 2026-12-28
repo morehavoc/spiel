@@ -47,6 +47,10 @@ final class ListenPanel {
     private var summaryLabel: NSTextField!
     private var labellingLabel: NSTextField!
     private var titleDelegate: TitleDelegate!
+    /// The progress text beside the meter and Stop beside Pause; a file has neither
+    /// meter nor Pause, so there both start at the left margin.
+    private var liveLayout: [NSLayoutConstraint] = []
+    private var fileLayout: [NSLayoutConstraint] = []
 
     private var doc = TranscriptDocument()
     /// What is currently rendered, per paragraph: its text-storage range and
@@ -80,6 +84,7 @@ final class ListenPanel {
         labellingLabel.isHidden = true
         counterLabel.isHidden = false
         meter.isHidden = false
+        setFileLayout(false)
         pauseButton.isHidden = false
         pauseButton.title = "Pause"
         stopButton.isHidden = false
@@ -107,10 +112,16 @@ final class ListenPanel {
     func beginFile(title: String, document: TranscriptDocument) {
         begin(title: title, document: document)
         meter.isHidden = true
+        setFileLayout(true)
         pauseButton.isHidden = true
         screenshotButton.isHidden = true
         stopButton.title = "Cancel"
         counterLabel.stringValue = "Transcribing…"
+    }
+
+    private func setFileLayout(_ file: Bool) {
+        NSLayoutConstraint.deactivate(file ? liveLayout : fileLayout)
+        NSLayoutConstraint.activate(file ? fileLayout : liveLayout)
     }
 
     func setFileProgress(done: TimeInterval, total: TimeInterval, words: Int) {
@@ -484,7 +495,15 @@ final class ListenPanel {
             root.addSubview(v)
         }
         let m: CGFloat = 14
-        NSLayoutConstraint.activate([
+        liveLayout = [
+            counter.leadingAnchor.constraint(equalTo: bars.trailingAnchor, constant: 10),
+            stopButton.leadingAnchor.constraint(equalTo: pauseButton.trailingAnchor, constant: 8),
+        ]
+        fileLayout = [
+            counter.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
+            stopButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
+        ]
+        NSLayoutConstraint.activate(liveLayout + [
             title.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
             title.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
             title.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -m),
@@ -496,7 +515,6 @@ final class ListenPanel {
             bars.heightAnchor.constraint(equalToConstant: 22),
 
             counter.centerYAnchor.constraint(equalTo: bars.centerYAnchor),
-            counter.leadingAnchor.constraint(equalTo: bars.trailingAnchor, constant: 10),
             counter.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -m),
 
             summary.centerYAnchor.constraint(equalTo: bars.centerYAnchor),
@@ -513,7 +531,6 @@ final class ListenPanel {
 
             pauseButton.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: m),
             pauseButton.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
-            stopButton.leadingAnchor.constraint(equalTo: pauseButton.trailingAnchor, constant: 8),
             stopButton.bottomAnchor.constraint(equalTo: pauseButton.bottomAnchor),
             screenshotButton.leadingAnchor.constraint(equalTo: stopButton.trailingAnchor, constant: 8),
             screenshotButton.centerYAnchor.constraint(equalTo: stopButton.centerYAnchor),
