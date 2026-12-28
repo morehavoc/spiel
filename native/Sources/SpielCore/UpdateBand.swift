@@ -31,6 +31,21 @@ public enum UpdateBand: String, CaseIterable, Sendable {
         public init(short: String, build: Int) { self.short = short; self.build = build }
     }
 
+    /// The check a band switch owes. It is owed until the new band's feed has loaded, also
+    /// over a relaunch (`owed` is kept in defaults), but tried once per launch and switch:
+    /// offline it must not run in circles.
+    public struct OwedCheck: Sendable {
+        public private(set) var owed: Bool
+        private var tried = false
+        public init(owed: Bool) { self.owed = owed }
+        public var due: Bool { owed && !tried }
+        public mutating func switched() { owed = true; tried = false }
+        /// A check of the current band began.
+        public mutating func started() { tried = true }
+        /// The current band's feed was read.
+        public mutating func loaded() { owed = false }
+    }
+
     /// The line under the switch when this copy is ahead of its band; nil otherwise.
     /// - stable: what the Stable feed offered when last read; nil = not read yet.
     /// - onQuit: a version already downloaded from Dev that Sparkle installs when Spiel quits.

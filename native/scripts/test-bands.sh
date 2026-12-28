@@ -77,6 +77,11 @@ ok "$(bands dev-feed v2.13.0)/$(dev)" ok/26 "repeating an older release's last s
 version 2.13.1 26; gh release create v2.13.2 --prerelease
 ok "$(bands guard v2.13.2)$(says 'not newer than Dev')" refusedyes "a build number Dev already has is refused"
 
+ok "$(bands dev-feed v2.13.1)$(says 'ok: ')" okyes "the Dev feed step again: checks the public address before saying OK"
+: > "$FAKE_GITHUB/unserved"
+ok "$(bands dev-feed v2.13.1)$(says 'does not serve the expected file')" refusedyes "…and fails while that address does not serve it"
+rm "$FAKE_GITHUB/unserved"
+
 before="$(shasum -a 256 "$FAKE_GITHUB"/assets/v2.13.0/*)"
 : > "$FAKE_GITHUB/calls.log"
 ok "$(bands promote 2.13.0)" ok "a Dev version older than the newest is promoted"
@@ -99,17 +104,62 @@ cp "$T/files/2.13.1/appcast.xml" "$FAKE_GITHUB/assets/v2.14.0/"
 ok "$(bands promote 2.14.0)$(says 'is not for 2.14.0')" refusedyes "another version's appcast is not promoted"
 cp "$T/files/2.14.0/appcast.xml" "$FAKE_GITHUB/assets/v2.14.0/"
 
+# Two releases with one build number, both past the guard before either was built.
+version 2.15.0 30; gh release create v2.15.0 --prerelease
+ok "$(bands guard v2.15.0)" ok "a release passes the guard…"
+version 2.15.1 30; gh release create v2.15.1 --prerelease
+ok "$(bands guard v2.15.1)" ok "…and so does another with the same build number, as nothing is built yet"
+version 2.15.0 30; ok "$(bands check-dev v2.15.0)" ok "the first gets its files"
+build 2.15.0 30
+version 2.15.1 30
+ok "$(dev)/$(bands check-dev v2.15.1)$(says "not newer than v2.15.0's build 30")" 26/refusedyes "the second is refused before its upload, though Dev doesn't show the first yet"
+version 2.14.9 31; gh release create v2.14.9 --prerelease
+ok "$(bands guard v2.14.9)$(says 'not a higher version')" refusedyes "a lower version with a higher build is refused"
+ok "$(bands check-newer v2.15.0)$(says 'not a higher version')" refusedyes "release.sh --publish: a version that was already built is refused before it is created"
+bands dev-feed v2.15.0 > /dev/null; bands promote 2.15.0 > /dev/null
+build 2.15.1 30
+ok "$(bands promote 2.15.1)$(says 'has the same build 30')/$(gh release view --json tagName --jq .tagName)" refusedyes/v2.15.0 "another version with Stable's build is not promoted"
+ok "$(bands dev-feed v2.15.1)$(says 'another release with the same build')" refusedyes "…nor put on Dev"
+ok "$(bands promote 2.15.0)/$(stable)" ok/30 "promoting the one on Stable again stays harmless"
+
+echo "two releases published without --prerelease at once, neither built"
+version 2.16.0 32; gh release create v2.16.0
+gh release create v2.16.1
+ok "$(bands guard v2.16.0)/$(stable)" ok/30 "the first guard goes back to the finished Stable release, not to the other unfinished one"
+version 2.16.1 33
+ok "$(bands guard v2.16.1)/$(stable)" ok/30 "so does the second"
+ok "$(gh release view --json tagName --jq .tagName)" v2.15.0 "GitHub's latest is the finished one"
+
+echo "300 newer releases of something else (more than any one list)"
+python3 - "$FAKE_GITHUB/state.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+s["releases"] += [{"tagName": f"ios-v9.0.{i}", "isDraft": False, "isPrerelease": True, "name": "x"} for i in range(300)]
+json.dump(s, open(sys.argv[1], "w"))
+PY
+ok "$(gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -c '^v' || true)" 0 "the stand-in's list stops at its limit, like GitHub's"
+version 2.16.0 30
+ok "$(bands check-dev v2.16.0)$(says 'not newer than Dev')" refusedyes "Dev's build is still found"
+version 2.16.0 32
+ok "$(bands check-dev v2.16.0)" ok "a newer version still passes"
+build 2.16.0 32
+ok "$(bands dev-feed v2.16.0)/$(dev)" ok/32 "the Dev feed is found, not created again"
+version 2.16.2 34; gh release create v2.16.2
+ok "$(bands guard v2.16.2)/$(stable)" ok/30 "a forgotten --prerelease still goes back to Stable"
+
 for bad in latest 2.14 '2.14.0; true' dev-feed; do ok "$(bands promote "$bad")" refused "'$bad' is not a version"; done
 ok "$(bands guard ios-v0.6.1-2)" refused "an iPhone tag is refused"
 ok "$(bands promote 9.9.9)" refused "a version that was never released is refused"
 gh release edit v2.14.0 --latest --prerelease=false
 ok "$(bands check-dev v2.14.0)$(says 'would put it on Stable')" refusedyes "nothing is uploaded to a full release"
-gh release edit v2.14.0 --prerelease; gh release edit v2.13.1 --latest
+gh release edit v2.14.0 --prerelease; gh release edit v2.15.0 --latest
 
-version 2.14.1 28; gh release create v2.14.1 --prerelease
-for call in list view download; do
-  ok "$(FAKE_GH_FAIL=$call bands guard v2.14.1)" refused "GitHub failing on '$call' stops the guard"
-  ok "$(FAKE_GH_FAIL=$call bands promote 2.14.0)" refused "GitHub failing on '$call' is reported by promote"
+version 2.17.0 40; gh release create v2.17.0 --prerelease
+ok "$(bands guard v2.17.0)" ok "(this release is fine while GitHub answers)"
+ok "$(FAKE_GH_FAIL=repos/morehavoc/spiel/releases/tags/dev-feed bands guard v2.17.0)$(says 'could not look up dev-feed')" refusedyes "failing to look up the Dev feed is not read as 'there is none'"
+for call in api view download; do
+  ok "$(FAKE_GH_FAIL=$call bands guard v2.17.0)" refused "GitHub failing on '$call' stops the guard"
+  ok "$(FAKE_GH_FAIL=$call bands promote 2.16.0)" refused "GitHub failing on '$call' is reported by promote"
 done
 
 echo; echo "$((checks - failures))/$checks checks passed"

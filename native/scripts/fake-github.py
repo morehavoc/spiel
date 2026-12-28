@@ -2,11 +2,12 @@
 """A folder standing in for GitHub Releases, for scripts/test-bands.sh and for trying real
 updates on one Mac. Nothing here talks to GitHub.
 
-  FAKE_GITHUB=<dir> fake-github.py gh release ...   the few gh calls bands.sh and release.sh make
+  FAKE_GITHUB=<dir> fake-github.py gh ...           the few gh calls bands.sh and release.sh make
   FAKE_GITHUB=<dir> fake-github.py serve <port>     /releases/latest/download/<file> and
                                                     /releases/download/<tag>/<file>
 
-It keeps GitHub's rules: a full release becomes "latest" when published, a pre-release never is.
+It keeps GitHub's rules: a full release becomes "latest" when published, a pre-release never is;
+lists are newest first and stop at --limit (30) or at one page unless --paginate is given.
 FAKE_GH_FAIL=<word> makes every gh call whose arguments contain that word fail.
 """
 import fnmatch, hashlib, json, os, pathlib, shutil, subprocess, sys, time
@@ -43,11 +44,42 @@ def upload(tag, paths, clobber):
         shutil.copyfile(p, d / p.name)
 
 
+def jq(value, query):
+    return subprocess.run(["jq", "-r", query], input=json.dumps(value), capture_output=True, text=True, check=True).stdout
+
+
+def rest(r):
+    stamp = lambda f: "%020d" % f.stat().st_mtime_ns  # sorts like created_at
+    return {"tag_name": r["tagName"], "draft": r["isDraft"], "prerelease": r["isPrerelease"],
+            "assets": [{"name": f.name, "state": "uploaded", "created_at": stamp(f)} for f in files(r["tagName"])]}
+
+
+def api(argv):
+    path = next(a for a in argv if a.startswith("repos/"))
+    query = argv[argv.index("--jq") + 1]
+    releases = [rest(r) for r in reversed(load()["releases"])]
+    if "/releases/tags/" in path:
+        found = [r for r in releases if r["tag_name"] == path.rsplit("/", 1)[1]]
+        if not found:
+            fail("gh: Not Found (HTTP 404)")
+        sys.stdout.write(jq(found[0], query))
+    elif "/releases?per_page=" in path:
+        size = int(path.rsplit("=", 1)[1])
+        pages = [releases[i:i + size] for i in range(0, len(releases), size)] or [[]]
+        for page in pages if "--paginate" in argv else pages[:1]:
+            sys.stdout.write(jq(page, query))
+    else:
+        fail(f"fake gh: api {path}")
+
+
 def gh(argv):
     with open(HOME / "calls.log", "a") as log:
         log.write(" ".join(argv) + "\n")
     if os.environ.get("FAKE_GH_FAIL") and os.environ["FAKE_GH_FAIL"] in argv:
         fail("HTTP 502 (fake)")
+    if argv[0] == "api":
+        api(argv[1:])
+        return
     if argv[0] != "release":
         fail(f"fake gh: {argv}")
     command, opts, args = argv[1], {}, []
@@ -67,13 +99,10 @@ def gh(argv):
     releases = {r["tagName"]: r for r in state["releases"]}
 
     def out(value):
-        text = json.dumps(value)
-        if "--jq" in opts:
-            text = subprocess.run(["jq", "-r", opts["--jq"]], input=text, capture_output=True, text=True, check=True).stdout
-        sys.stdout.write(text)
+        sys.stdout.write(jq(value, opts["--jq"]) if "--jq" in opts else json.dumps(value))
 
     if command == "list":
-        out(list(reversed(state["releases"])))
+        out(list(reversed(state["releases"]))[:int(opts.get("--limit", 30))])
         return
     tag = args[0] if args else state["latest"]
     if command == "create":
@@ -121,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         elif parts[:2] == ["releases", "download"]:
             tag, name = parts[2], parts[3]
         f = HOME / "assets" / str(tag) / str(name)
-        ok = tag is not None and f.is_file()
+        ok = tag is not None and f.is_file() and not (HOME / "unserved").exists()
         slow = HOME / "slow"  # "<tag> <seconds>": answers for that tag wait
         if slow.exists() and slow.read_text().split()[0] == parts[2]:
             time.sleep(float(slow.read_text().split()[1]))

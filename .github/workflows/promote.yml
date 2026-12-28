@@ -12,16 +12,16 @@ on:
         required: true
         type: string
 
-concurrency:
-  group: promote-spiel
-  cancel-in-progress: false
-
 permissions:
   contents: write
 
 jobs:
   promote:
     if: github.ref == 'refs/heads/main'
+    # Shared with the dev-feed job in release.yml: one writer at a time, every one gets its turn.
+    concurrency:
+      group: spiel-feeds
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

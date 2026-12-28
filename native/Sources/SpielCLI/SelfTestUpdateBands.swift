@@ -47,6 +47,18 @@ extension SelfTest {
 
         settings.updateCheckPending = true
         expect(SpielSettings(defaults: UserDefaults(suiteName: suite)!).updateCheckPending ? "kept" : "lost", "kept", "a check owed after a switch survives a quit")
+        func state(_ c: UpdateBand.OwedCheck) -> String { (c.owed ? "owed" : "settled") + (c.due ? ", due" : "") }
+        var check = UpdateBand.OwedCheck(owed: false)
+        expect(state(check), "settled", "no switch: no check of its own")
+        check.switched()
+        expect(state(check), "owed, due", "a switch owes a check")
+        check.started()
+        expect(state(check), "owed", "started, feed not read (offline): still owed, but not tried in circles")
+        expect(state(.init(owed: check.owed)), "owed, due", "…and tried again at the next launch")
+        check.switched()
+        expect(state(check), "owed, due", "a switch during a check owes a new one")
+        check.started(); check.loaded()
+        expect(state(check), "settled", "the new band's feed was read: settled")
         expect(settings.stableVersionSeen.map(\.short) ?? "nil", "nil", "Stable's version is unknown until the feed was read")
         settings.stableVersionSeen = v1
         expect(settings.stableVersionSeen == v1 ? "same" : "differs", "same", "…and remembered over a relaunch")
@@ -75,6 +87,10 @@ extension SelfTest {
                "release.sh only ever creates pre-releases")
         expect(yml.contains("needs: guard") && yml.contains("bands.sh guard") && !yml.contains("promote \"") ? "ok" : "missing", "ok",
                "nothing is built before the guard, and the release workflow never promotes")
+        let lock = "    concurrency:\n      group: spiel-feeds\n      queue: max\n"
+        let guardJob = yml.components(separatedBy: "\n  guard:\n").last?.components(separatedBy: "\n  release:\n").first ?? ""
+        expect(yml.contains(lock) && promote.contains(lock) && !yml.contains("\nconcurrency:") && !guardJob.contains("concurrency:") ? "ok" : "wrong", "ok",
+               "the Dev feed and Promote take turns, none is dropped, and the guard waits for nobody")
         expect(promote.contains("workflow_dispatch:") && !promote.contains("release:\n") && !promote.contains("secrets.") ? "ok" : "wrong", "ok",
                "promoting is only started by hand and holds no signing keys")
     }

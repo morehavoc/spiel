@@ -13,6 +13,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     /// The band the running (or last) check was started for. A switch can land while a
     /// feed is loading; that answer must not be taken for the new band's.
     private var checkedBand: UpdateBand?
+    private var check: UpdateBand.OwedCheck { didSet { settings.updateCheckPending = check.owed } }
     /// Downloaded from Dev by an automatic update and waiting for Spiel to quit.
     private var onQuit: UpdateBand.Version?
     /// Settings shows `notice`; called when it may have changed.
@@ -20,6 +21,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
 
     init(settings: SpielSettings) {
         self.settings = settings
+        check = .init(owed: settings.updateCheckPending)
         super.init()
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         checkIfPending()
@@ -39,7 +41,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         settings.updateBand = band
         DiagnosticLog.write("update band → \(band.rawValue)")
         changed()
-        settings.updateCheckPending = true
+        check.switched()
         checkIfPending()
     }
 
@@ -48,7 +50,7 @@ final class Updates: NSObject, SPUUpdaterDelegate {
     /// With a Dev version waiting for Quit, Sparkle would only offer that one again, so
     /// Stable is checked at the next launch.
     private func checkIfPending() {
-        guard settings.updateCheckPending, !controller.updater.sessionInProgress else { return }
+        guard check.due, !controller.updater.sessionInProgress else { return }
         guard band == .dev || onQuit == nil else { return }
         controller.updater.checkForUpdatesInBackground()
     }
@@ -61,10 +63,11 @@ final class Updates: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         checkedBand = band
-        settings.updateCheckPending = false
+        check.started()
     }
 
     func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
+        if checkedBand == band { check.loaded() }
         guard checkedBand == .stable else { return }
         let versions = appcast.items.compactMap { item in
             Int(item.versionString).map { UpdateBand.Version(short: item.displayVersionString, build: $0) }

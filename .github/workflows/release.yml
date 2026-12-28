@@ -42,10 +42,11 @@ jobs:
 
   release:
     needs: guard
-    # One build at a time. Not on the whole workflow: the guard must never wait for a build.
+    # One build at a time, and none dropped from the queue (without `queue: max` a third would
+    # cancel the second). Not on the whole workflow: the guard must never wait for a build.
     concurrency:
       group: release-spiel
-      cancel-in-progress: false
+      queue: max
     runs-on: macos-26 # SpeechAnalyzer needs the macOS 26 SDK
     timeout-minutes: 60
     steps:
@@ -153,6 +154,10 @@ jobs:
   # Its own job, so "Re-run failed jobs" can repeat it without building again.
   dev-feed:
     needs: release
+    # Shared with promote.yml: one writer at a time, every one of them gets its turn.
+    concurrency:
+      group: spiel-feeds
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

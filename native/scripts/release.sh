@@ -335,6 +335,7 @@ if [ "$CI_MODE" = 1 ]; then
   gh release upload "$TAG" "$APPCAST" --repo "$REPO"
 elif [ "$PUBLISH" = 1 ]; then
   step "publish $TAG"
+  "$ROOT/scripts/bands.sh" check-newer "$TAG"
   git tag -a "$TAG" -m "Spiel $VERSION (build $BUILD)"
   git push origin "$TAG"
   gh release create "$TAG" "$DMG" "$LATEST_DMG" "$APPCAST" --repo "$REPO" --verify-tag --prerelease \

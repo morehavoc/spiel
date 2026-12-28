@@ -242,8 +242,8 @@ public struct SpielSettings {
             else { defaults.removeObject(forKey: Self.stableVersionSeenKey) }
         }
     }
-    /// Switched, and the new band has not been checked yet; kept, so a quit in between
-    /// doesn't lose it.
+    /// `UpdateBand.OwedCheck.owed`: switched, and the new band's feed was never read. Kept,
+    /// so quitting or being offline doesn't lose the check.
     public var updateCheckPending: Bool {
         get { defaults.bool(forKey: Self.updateCheckPendingKey) }
         nonmutating set { defaults.set(newValue, forKey: Self.updateCheckPendingKey) }
