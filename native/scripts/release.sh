@@ -71,8 +71,8 @@ fi
 SPARKLE_ACCOUNT="spiel"
 # The signing tools, from Sparkle's release tarball. Same version as the Package.swift
 # pin; the digest is GitHub's recorded asset digest for that file.
-SPARKLE_VERSION="2.11.1"
-SPARKLE_SHA256="d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98"
+SPARKLE_VERSION="2.11.2"
+SPARKLE_SHA256="5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528"
 SPARKLE_TOOLS="$HOME/Library/Caches/spiel-release/Sparkle-$SPARKLE_VERSION"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/spiel-release.XXXXXX")"
