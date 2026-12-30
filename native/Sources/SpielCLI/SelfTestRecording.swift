@@ -85,6 +85,7 @@ extension SelfTest {
             try Data().write(to: path("notafolder"))
             let failed = (try? RecordingFile.finish(path("kept.aac"), to: path("notafolder/kept.m4a"))) == nil
             expectTrue(failed && (try? Data(contentsOf: path("kept.aac"))) == bytes, "a finish that fails leaves the only copy alone")
+            expectTrue(failed && !exists("kept.aac.part"), "and no half-finished file beside it")
 
             var empty = 0
             for n in [0, 5] {
@@ -159,6 +160,17 @@ extension SelfTest {
         let t = positions(old(two.render(frontmatter: f2)), recording: 50).at
         expectTrue(t.count == 2 && abs(t[0] - 20) <= 31 && abs(t[1] - 40) <= 2 && t[0] <= t[1], "with two long pauses: right after the last, within half a minute between them, and in order (\(t))")
         expectTrue(positions(file.replacingOccurrences(of: "pauses: [281.60, 12.40]", with: "pauses: [281.60]"), recording: 100).exact == false, "a `pauses:` that doesn't match the markers is not trusted")
+
+        // Edited by hand, or damaged.
+        let notPauses = ["-2 s", "nan s", "inf min", "1 min -30 s", "1e999 s", "1e308 h"].map { "[paused \($0)]" }
+        expect(notPauses.filter(RecordingTimeline.isPause).joined(separator: " "), "", "a marker with a negative or endless length is not a pause, and doesn't crash")
+        expectTrue(["[paused 0 s]", "[paused 12 s]", "[paused 1 h 4 min]"].allSatisfy(RecordingTimeline.isPause), "real markers still are")
+        func exact(_ pauses: String, markers: Int) -> Bool {
+            let body = (["[00:00] A."] + (0..<markers).map { "[paused 5 s]\n\n[0\($0 + 1):00] B." }).joined(separator: "\n\n")
+            return RecordingTimeline(fields: ["pauses": pauses], body: body, recordingSeconds: nil).isExact
+        }
+        expectTrue(exact("[5, 10]", markers: 2) && exact("[]", markers: 0), "a whole `pauses:` list is exact, also an empty one")
+        expect(["[5,,10]", "[5, , 10]", "[,5,10]", "[5,10,]"].filter { exact($0, markers: 2) }.joined(separator: " "), "", "a list with a part missing is not")
 
         // A labelling job queued by an earlier version has markers without the exact length.
         if let data = try? JSONEncoder().encode(doc), let json = String(data: data, encoding: .utf8) {

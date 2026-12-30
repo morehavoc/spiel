@@ -68,7 +68,8 @@ public struct RecordingTimeline: Sendable, Equatable {
         guard !words.isEmpty, words.count % 2 == 0 else { return nil }
         var seconds = 0.0
         for i in stride(from: 0, to: words.count, by: 2) {
-            guard let n = Double(words[i]) else { return nil }
+            // Double() also reads "-2", "nan" and "inf".
+            guard let n = Double(words[i]), n.isFinite, n >= 0 else { return nil }
             switch words[i + 1] {
             case "s": seconds += n
             case "min": seconds += n * 60
@@ -76,6 +77,7 @@ public struct RecordingTimeline: Sendable, Equatable {
             default: return nil
             }
         }
+        guard seconds.isFinite else { return nil }
         return max(0, seconds - 0.5)...(seconds + (words.last == "s" ? 0.5 : 59.5))
     }
 
@@ -96,8 +98,9 @@ public struct RecordingTimeline: Sendable, Equatable {
         "[" + spans.map { String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), $0) }.joined(separator: ", ") + "]"
     }
 
+    /// Empty if any part of the list is not a pause length, or missing (`[5,,10]`).
     static func parse(_ value: String) -> [TimeInterval] {
-        let parts = value.trimmingCharacters(in: CharacterSet(charactersIn: "[] ")).split(separator: ",")
+        let parts = value.trimmingCharacters(in: CharacterSet(charactersIn: "[] ")).split(separator: ",", omittingEmptySubsequences: false)
         let spans = parts.compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }.filter { $0 >= 0 && $0.isFinite }
         return spans.count == parts.count ? spans : []
     }

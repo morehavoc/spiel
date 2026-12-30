@@ -2071,6 +2071,7 @@ extension AppDelegate: NSWindowDelegate {
     fileprivate func present(_ window: NSWindow) {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        updates.showQuestionIfWaiting()  // or this window would cover it
     }
 
     func windowWillClose(_ notification: Notification) {

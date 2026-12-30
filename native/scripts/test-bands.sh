@@ -162,5 +162,30 @@ for call in api view download; do
   ok "$(FAKE_GH_FAIL=$call bands promote 2.16.0)" refused "GitHub failing on '$call' is reported by promote"
 done
 
+echo "a promote that fails before or after Stable moved"
+moved='Stable already points at 2.18.0'
+latest() { gh release view --json tagName --jq .tagName; }
+version 2.18.0 41; gh release create v2.18.0 --prerelease; build 2.18.0 41
+was="$(latest)"
+echo tampered > "$FAKE_GITHUB/assets/v2.18.0/Spiel.dmg"
+ok "$(bands promote 2.18.0)$(grep -c 'Stable already\|names' "$T/out" || true)/$(latest)" "refused0/$was" "refused before Stable moved: doesn't say it did"
+cp "$T/files/2.18.0/Spiel.dmg" "$FAKE_GITHUB/assets/v2.18.0/"
+ok "$(FAKE_GH_FAIL=edit bands promote 2.18.0)$(says "still names $was as latest")$(grep -c "$moved" "$T/out" || true)/$(latest)" "refusedyes0/$was" "GitHub refuses the change: says Stable is where it was"
+ok "$(FAKE_GH_FAIL=tagName bands promote 2.18.0)$(says 'Could not look up whether Stable moved to 2.18.0')$(grep -c "$moved" "$T/out" || true)" refusedyes0 "Stable can't be looked up afterwards: says it doesn't know"
+# Back to before, for each way it can fail once Stable has moved.
+back() { gh release edit v2.18.0 --prerelease; gh release edit "$was" --latest; }
+back
+ok "$(FAKE_GH_FAIL_AFTER=edit bands promote 2.18.0)$(says "$moved")/$(latest)" refusedyes/v2.18.0 "the change was made but GitHub answered with an error: says Stable moved"
+back; : > "$FAKE_GITHUB/unserved"
+ok "$(bands promote 2.18.0)$(says 'does not serve the expected file')$(says "$moved")$(says 'run Promote to Stable again with 2.18.0')/$(latest)" refusedyesyesyes/v2.18.0 "the public address doesn't serve it yet: fails, says Stable moved and what to do"
+ok "$(GITHUB_ACTIONS=true bands promote 2.18.0)$(says "::error::$moved")" refusedyes "…also on the run's page on GitHub, and when run again too early"
+rm "$FAKE_GITHUB/unserved"; back
+ok "$(FAKE_GH_FAIL=upload bands promote 2.18.0)$(says "$moved")/$(stable)/$(dev)" refusedyes/41/32 "Stable is fine but the Dev feed can't be written: says Stable moved"
+files="$(shasum -a 256 "$FAKE_GITHUB"/assets/v2.18.0/*)"
+ok "$(bands promote 2.18.0)$(grep -c "$moved" "$T/out" || true)/$(stable)/$(dev)" ok0/41/41 "run again: finishes what was left"
+: > "$FAKE_GITHUB/calls.log"
+ok "$(bands promote 2.18.0)/$(stable)/$(dev)/$(grep -cE '^release (upload|create)' "$FAKE_GITHUB/calls.log" || true)" ok/41/41/0 "…and once more: nothing left to do, nothing uploaded"
+ok "$(shasum -a 256 "$FAKE_GITHUB"/assets/v2.18.0/*)" "$files" "its files are the same throughout"
+
 echo; echo "$((checks - failures))/$checks checks passed"
 [ "$failures" = 0 ]

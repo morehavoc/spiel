@@ -22,9 +22,12 @@ RELEASES="${SPIEL_RELEASES_URL:-https://github.com/$REPO/releases}"
 FEED_TAG="dev-feed"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/spiel-bands.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+PROMOTING=""  # the version, while promote runs
+ASKED=""      # set once GitHub was asked to move Stable
+trap 'status=$?; [ "$status" = 0 ] || [ -z "$PROMOTING" ] || where_stable_is; rm -rf "$WORK"; exit "$status"' EXIT
 
-die() { echo "bands: $*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::$*"; exit 1; }
+note() { echo "bands: $*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::$*"; }
+die() { note "$*"; exit 1; }
 warn() { echo "bands: $*" >&2; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::$*"; }
 
 field() { gh release view "$1" --repo "$REPO" --json "$2" --jq ".$2"; }
@@ -158,9 +161,23 @@ verify_signature() {
   openssl pkeyutl -verify -pubin -keyform DER -inkey "$WORK/pub.der" -rawin -in "$dmg" -sigfile "$WORK/sig" > /dev/null
 }
 
+# After a promote that failed: a check can fail when Stable has already moved, and a red run
+# alone reads as "nothing happened".
+where_stable_is() {
+  local now again="run Promote to Stable again with $PROMOTING. That is safe: it repeats the checks and changes nothing that is already right."
+  if ! now="$(latest_tag)" || [ -z "$now" ]; then
+    [ -z "$ASKED" ] || note "Could not look up whether Stable moved to $PROMOTING. See which release is marked Latest on the Releases page, then $again"
+  elif [ "$now" = "v$PROMOTING" ]; then
+    note "Stable already points at $PROMOTING, although this run failed. Read the error above, then $again"
+  elif [ -n "$ASKED" ]; then
+    note "GitHub still names $now as latest, not v$PROMOTING. Read the error above, then $again"
+  fi
+}
+
 promote() {
   local version="${1#v}" tag dmg build stable have before
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "'$1' is not a version like 2.13.0"
+  PROMOTING="$version"
   tag="v$version"; dmg="Spiel-$version.dmg"
   [ "$(field "$tag" isDraft)" = false ] || die "$tag is a draft"
   for a in appcast.xml "$dmg" Spiel.dmg; do has_asset "$tag" "$a" || die "$tag has no $a: its release did not finish"; done
@@ -180,6 +197,7 @@ promote() {
   fi
 
   # One request: full release and "latest" together.
+  ASKED=1
   gh release edit "$tag" --repo "$REPO" --prerelease=false --latest
   [ "$(latest_tag)" = "$tag" ] || die "GitHub's latest release is $(latest_tag), not $tag"
   [ "$(assets "$tag")" = "$before" ] || die "the files of $tag changed during the promotion"
