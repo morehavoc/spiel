@@ -8,7 +8,8 @@ updates on one Mac. Nothing here talks to GitHub.
 
 It keeps GitHub's rules: a full release becomes "latest" when published, a pre-release never is;
 lists are newest first and stop at --limit (30) or at one page unless --paginate is given.
-FAKE_GH_FAIL=<word> makes every gh call whose arguments contain that word fail.
+FAKE_GH_FAIL=<word> makes every gh call whose arguments contain that word fail;
+FAKE_GH_FAIL_AFTER=<word> makes them fail once they have done their work.
 """
 import fnmatch, hashlib, json, os, pathlib, shutil, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -167,5 +168,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if sys.argv[1] == "gh":
     gh(sys.argv[2:])
+    if os.environ.get("FAKE_GH_FAIL_AFTER") and os.environ["FAKE_GH_FAIL_AFTER"] in sys.argv:
+        fail("HTTP 502 (fake), after the work was done")
 else:
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Handler).serve_forever()

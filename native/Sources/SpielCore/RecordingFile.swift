@@ -38,7 +38,10 @@ public enum RecordingFile {
             throw error
         }
         beforeMove()
-        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do { try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true) } catch {
+            try? fm.removeItem(at: part)
+            throw error
+        }
         guard rename(part.path, destination.path) == 0 else {
             let e = errno
             try? fm.removeItem(at: part)

@@ -94,6 +94,9 @@ It checks that the release is complete and its DMG matches its signature, makes 
 checks that the public addresses serve those files. Any version from Dev can be promoted, not only
 the newest, but never one older than Stable has.
 
+A red run doesn't always mean nothing happened: the last checks run after Stable has moved. The run's
+last error says so when Stable already points at the version. Running it again is safe.
+
 ### Switching, and bad releases
 
 No copy ever installs an older version.

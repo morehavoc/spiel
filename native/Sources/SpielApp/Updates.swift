@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Sparkle
 import SpielCore
 
@@ -25,6 +25,8 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         super.init()
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         checkIfPending()
+        // Sparkle opens its question in the main queue's next turn; this runs right after.
+        DispatchQueue.main.async { self.showQuestionIfWaiting() }
     }
 
     var band: UpdateBand { settings.updateBand }
@@ -43,6 +45,23 @@ final class Updates: NSObject, SPUUpdaterDelegate {
         changed()
         check.switched()
         checkIfPending()
+        showQuestionIfWaiting()
+    }
+
+    /// Sparkle's "Check for updates automatically?" is open. Until it is answered nothing is checked.
+    private var questionIsWaiting: Bool {
+        controller.updater.sessionInProgress && controller.updater.canCheckForUpdates
+            && UserDefaults.standard.object(forKey: "SUEnableAutomaticChecks") == nil
+    }
+
+    /// Spiel has no Dock icon, so a question left behind other windows is hard to find again.
+    /// Called when it opens, when Spiel opens a window of its own, and after a band switch.
+    func showQuestionIfWaiting() {
+        guard questionIsWaiting else { return }
+        // While the question is open this checks nothing: Sparkle brings the question forward.
+        controller.updater.checkForUpdates()
+        // macOS may not make Spiel the active app (opened at login). Its window still goes on top.
+        NSApp.orderedWindows.first { $0.isVisible && $0.level == .normal }?.orderFrontRegardless()
     }
 
     /// Silent unless there is an update. Sparkle does one thing at a time: during another
